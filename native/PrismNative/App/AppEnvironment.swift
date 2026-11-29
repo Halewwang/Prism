@@ -161,10 +161,10 @@ final class AppEnvironment: RuntimeLinkPersistenceWarningPresenting {
         let settingsResult = loadSettingsForRestoration()
 
         do {
-            // Preserve pending terminal history when settings could not be loaded so
-            // it can be reconciled once durable storage becomes available again.
+            // Fail closed for privacy when settings cannot be loaded (we cannot verify whether
+            // historyEnabled was off), while keeping URL-free terminal records so no handoff replays.
             try await queue.restore(
-                discardTerminalHistory: settingsResult.isAvailable && !settingsResult.settings.historyEnabled
+                discardTerminalHistory: !settingsResult.isAvailable || !settingsResult.settings.historyEnabled
             )
         } catch {
             addWarning(.recoveryStoreUnavailable, origin: .startupRestoration)

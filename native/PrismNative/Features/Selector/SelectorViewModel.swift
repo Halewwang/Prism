@@ -51,12 +51,18 @@ final class SelectorViewModel {
     var isEditingAddress = false
     var previewURL: URL? {
         didSet {
-            if !isEditingAddress || addressText == (oldValue ?? url).absoluteString {
+            if !isEditingAddress, addressText == (oldValue ?? url).absoluteString {
                 addressText = (previewURL ?? url).absoluteString
             }
         }
     }
     private var addressError: String?
+
+    func commitAddressNavigation(to targetURL: URL) {
+        isEditingAddress = false
+        previewURL = targetURL
+        addressText = targetURL.absoluteString
+    }
 
     func revertAddressEdit() {
         addressText = (previewURL ?? url).absoluteString

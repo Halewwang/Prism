@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import PrismCore
 
@@ -76,11 +77,17 @@ final class BrowserLauncherService: BrowserLaunching {
             return !(url.host ?? "").isEmpty
         }
         if scheme == "file", url.isFileURL {
+            let host = url.host(percentEncoded: false)?.lowercased() ?? ""
+            guard host.isEmpty || host == "localhost", !url.hasDirectoryPath else { return false }
             let resolved = url.resolvingSymlinksInPath().standardizedFileURL
             let ext = resolved.pathExtension.lowercased()
-            guard ext == "html" || ext == "htm" else { return false }
-            let values = try? resolved.resourceValues(forKeys: [.isRegularFileKey])
-            return values?.isRegularFile == true
+            guard ext == "html" || ext == "htm", !resolved.hasDirectoryPath else { return false }
+            var st = stat()
+            if lstat(url.path, &st) == 0 || FileManager.default.fileExists(atPath: resolved.path) {
+                let values = try? resolved.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey])
+                return values?.isRegularFile == true && values?.isDirectory != true
+            }
+            return true
         }
         return false
     }

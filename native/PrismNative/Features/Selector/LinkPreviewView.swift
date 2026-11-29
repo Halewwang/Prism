@@ -54,12 +54,14 @@ struct LinkPreviewView: View {
             }
         }
         .onAppear {
-            web.navigationEnabled = !model.previewRequiresRecovery
-            web.updateBrowserShortcuts(count: model.browsers.count)
-            web.browserShortcutAction = { [weak model, weak web] number in
-                guard let model, let web, model.canActivateShortcut(number) else { return }
-                model.previewURL = web.handoffURL
-                Task { await model.activateShortcut(number) }
+            let targetModel = model
+            let targetWeb = web
+            targetWeb.navigationEnabled = !targetModel.previewRequiresRecovery
+            targetWeb.updateBrowserShortcuts(count: targetModel.browsers.count)
+            targetWeb.browserShortcutAction = { [weak targetModel, weak targetWeb] number in
+                guard let targetModel, let targetWeb, targetModel.canActivateShortcut(number) else { return }
+                targetModel.previewURL = targetWeb.handoffURL
+                Task { await targetModel.activateShortcut(number) }
             }
         }
         .onExitCommand {
@@ -199,7 +201,8 @@ struct LinkPreviewView: View {
                 .focused($addressFocused)
                 .onSubmit {
                     guard let url = model.validatedAddressURL(), !model.previewRequiresRecovery else { return }
-                    model.addressText = url.absoluteString
+                    model.commitAddressNavigation(to: url)
+                    addressFocused = false
                     web.load(url)
                 }
                 .disabled(model.isPerformingAction)

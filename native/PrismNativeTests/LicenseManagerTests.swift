@@ -13,14 +13,14 @@ struct LicenseManagerTests {
         let store = InMemoryLicenseStore()
         let identity = FixedDeviceIdentityProvider(hash: String(repeating: "c", count: 64), name: "Adler Mac")
         let api = MockLicenseAPI(privateKey: privateKey)
-        var currentTime = Date(timeIntervalSince1970: 1_764_300_000)
+        let clock = MutableTestClock(Date(timeIntervalSince1970: 1_764_300_000))
 
         let manager = LicenseManager(
             store: store,
             apiClient: api,
             deviceIdentity: identity,
             verifier: LicenseVerifier(publicKeyBase64: publicKeyBase64),
-            now: { currentTime }
+            now: { clock.now }
         )
 
         // Starts free
@@ -38,12 +38,12 @@ struct LicenseManagerTests {
             apiClient: FailingLicenseAPI(),
             deviceIdentity: identity,
             verifier: LicenseVerifier(publicKeyBase64: publicKeyBase64),
-            now: { currentTime.addingTimeInterval(2 * 86_400) }
+            now: { clock.now.addingTimeInterval(2 * 86_400) }
         )
         #expect(offlineAfterTrial.state.isTrialActive)
 
         // Advance past 7 days -> expires in-place
-        currentTime = currentTime.addingTimeInterval(7 * 86_400 + 60)
+        clock.now = clock.now.addingTimeInterval(7 * 86_400 + 60)
         manager.refreshExpirationIfNeeded()
         #expect(manager.state == .trialExpired)
         #expect(!manager.state.isProActive)
@@ -63,7 +63,7 @@ struct LicenseManagerTests {
             apiClient: FailingLicenseAPI(),
             deviceIdentity: identity,
             verifier: LicenseVerifier(publicKeyBase64: publicKeyBase64),
-            now: { currentTime.addingTimeInterval(365 * 86_400) }
+            now: { clock.now.addingTimeInterval(365 * 86_400) }
         )
         #expect(offlinePro.state.isPaidPro)
 
@@ -210,4 +210,9 @@ private actor InMemoryLicensePendingStore: PendingRequestStore {
     private var snapshot = PendingRequestSnapshot(pendingRequests: [], terminalRecords: [])
     func load() async throws -> PendingRequestSnapshot { snapshot }
     func save(_ snapshot: PendingRequestSnapshot) async throws { self.snapshot = snapshot }
+}
+
+private final class MutableTestClock: @unchecked Sendable {
+    var now: Date
+    init(_ now: Date) { self.now = now }
 }

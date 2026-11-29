@@ -182,7 +182,7 @@ final class LinkPreviewWebModel: NSObject, WKNavigationDelegate, WKUIDelegate {
             dialog.completion(.cancel)
         }
         webView.stopLoading()
-        webView.closeAllMediaPresentations()
+        webView.closeAllMediaPresentations(completionHandler: nil)
         webView.pauseAllMediaPlayback()
         observations.removeAll()
         webView.navigationDelegate = nil

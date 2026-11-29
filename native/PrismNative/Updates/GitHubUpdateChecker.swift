@@ -179,7 +179,7 @@ final class GitHubUpdateChecker: UpdateChecking {
             switch result {
             case .current, .available:
                 defaults.set(Date(), forKey: Self.lastCheckKey)
-            case .checking, .failed:
+            default:
                 break
             }
             let wasManual = manualCheckRequested

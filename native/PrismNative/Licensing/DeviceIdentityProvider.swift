@@ -40,7 +40,9 @@ struct SystemDeviceIdentityProvider: DeviceIdentityProviding {
         guard sysctlbyname("hw.model", &buffer, &size, nil, 0) == 0 else {
             return "Mac"
         }
-        let model = String(cString: buffer).trimmingCharacters(in: .whitespacesAndNewlines)
+        let utf8Bytes = buffer.prefix { $0 != 0 }.map(UInt8.init(bitPattern:))
+        let model = String(decoding: utf8Bytes, as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         return model.isEmpty ? "Mac" : model
     }
 

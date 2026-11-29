@@ -94,7 +94,7 @@ private final class WorkspaceApplicationActivationObserver: ApplicationActivatio
         notificationCenter.removeObserver(observer)
     }
 
-    private static func sourceApplication(from application: NSRunningApplication?) -> SourceApplication? {
+    private nonisolated static func sourceApplication(from application: NSRunningApplication?) -> SourceApplication? {
         guard let application else { return nil }
         let bundleIdentifier = application.bundleIdentifier
         let displayName = application.localizedName ?? bundleIdentifier ?? "Unknown"

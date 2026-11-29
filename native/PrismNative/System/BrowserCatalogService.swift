@@ -51,52 +51,22 @@ final class BrowserCatalogService: BrowserCataloging {
         let customBrowsers = try browserPreferences?.customBrowsers() ?? configuredCustomBrowsers
         let savedSelectorOrder = try browserPreferences?.orderedBrowserIDs() ?? configuredSelectorOrder
         let alternateNames = try browserPreferences?.browserAlternateNames() ?? [:]
-        var byBundleIdentifier: [String: BrowserDescriptor] = [:]
-        var identifiersInDiscoveryOrder: [String] = []
+        let systemCandidateURLs = workspace.applicationURLs(toOpen: Self.httpProbeURL)
+            + workspace.applicationURLs(toOpen: Self.httpsProbeURL)
+        let prismID = prismBundleIdentifier
+        let discovery = profileDiscovery
 
-        for applicationURL in uniqueApplicationURLs(
-            workspace.applicationURLs(toOpen: Self.httpProbeURL)
-                + workspace.applicationURLs(toOpen: Self.httpsProbeURL)
-        ) {
-            add(
-                browserDescriptor(at: applicationURL, origin: .system),
-                to: &byBundleIdentifier,
-                discoveryOrder: &identifiersInDiscoveryOrder
+        let discovered = await Task.detached(priority: .userInitiated) {
+            Self.discoverBrowsersOffMainActor(
+                systemCandidateURLs: systemCandidateURLs,
+                customBrowsers: customBrowsers,
+                alternateNames: alternateNames,
+                prismBundleIdentifier: prismID,
+                profileDiscovery: discovery
             )
-        }
+        }.value
 
-        for customBrowser in customBrowsers {
-            add(
-                browserDescriptor(
-                    at: customBrowser.applicationURL,
-                    origin: .custom,
-                    bookmark: customBrowser.securityScopedBookmark
-                ),
-                to: &byBundleIdentifier,
-                discoveryOrder: &identifiersInDiscoveryOrder
-            )
-        }
-
-        return ordered(
-            identifiersInDiscoveryOrder.compactMap { byBundleIdentifier[$0] }.flatMap { browser in
-                [browser] + profileDiscovery.profiles(for: browser.bundleIdentifier).map { profile in
-                    BrowserDescriptor(
-                        id: profile.browserID(bundleIdentifier: browser.bundleIdentifier),
-                        bundleIdentifier: browser.bundleIdentifier,
-                        displayName: "\(browser.originalDisplayName) · \(profile.displayName)",
-                        applicationURL: browser.applicationURL,
-                        securityScopedBookmark: browser.securityScopedBookmark,
-                        origin: browser.origin,
-                        availability: .available,
-                        selectorOrder: 0,
-                        profile: profile
-                    )
-                }
-            }.map { browser in
-                browser.withAlternateName(alternateNames[browser.id])
-            },
-            savedSelectorOrder: savedSelectorOrder
-        )
+        return ordered(discovered, savedSelectorOrder: savedSelectorOrder)
     }
 
     func scanForSelector() async throws -> [BrowserDescriptor] {
@@ -122,16 +92,20 @@ final class BrowserCatalogService: BrowserCataloging {
         guard let browserPreferences else {
             throw BrowserCatalogError.preferenceStorageUnavailable
         }
-        guard let candidate = browserDescriptor(at: applicationURL, origin: .custom) else {
+        guard let candidate = Self.browserDescriptor(
+            at: applicationURL,
+            origin: .custom,
+            prismBundleIdentifier: prismBundleIdentifier
+        ) else {
             throw BrowserCatalogError.invalidApplication
         }
 
-        let resolvedCandidateURL = resolvedApplicationURL(applicationURL)
+        let resolvedCandidateURL = Self.resolvedApplicationURL(applicationURL)
         let httpApplications = Set(
-            workspace.applicationURLs(toOpen: Self.httpProbeURL).map(resolvedApplicationURL)
+            workspace.applicationURLs(toOpen: Self.httpProbeURL).map(Self.resolvedApplicationURL)
         )
         let httpsApplications = Set(
-            workspace.applicationURLs(toOpen: Self.httpsProbeURL).map(resolvedApplicationURL)
+            workspace.applicationURLs(toOpen: Self.httpsProbeURL).map(Self.resolvedApplicationURL)
         )
         guard httpApplications.contains(resolvedCandidateURL), httpsApplications.contains(resolvedCandidateURL) else {
             throw BrowserCatalogError.cannotOpenWebLinks
@@ -154,7 +128,61 @@ final class BrowserCatalogService: BrowserCataloging {
         return saved
     }
 
-    private func add(
+    private nonisolated static func discoverBrowsersOffMainActor(
+        systemCandidateURLs: [URL],
+        customBrowsers: [BrowserDescriptor],
+        alternateNames: [BrowserID: String],
+        prismBundleIdentifier: String,
+        profileDiscovery: ChromiumProfileDiscovery
+    ) -> [BrowserDescriptor] {
+        var byBundleIdentifier: [String: BrowserDescriptor] = [:]
+        var identifiersInDiscoveryOrder: [String] = []
+
+        for applicationURL in uniqueApplicationURLs(systemCandidateURLs) {
+            add(
+                browserDescriptor(
+                    at: applicationURL,
+                    origin: .system,
+                    prismBundleIdentifier: prismBundleIdentifier
+                ),
+                to: &byBundleIdentifier,
+                discoveryOrder: &identifiersInDiscoveryOrder
+            )
+        }
+
+        for customBrowser in customBrowsers {
+            add(
+                browserDescriptor(
+                    at: customBrowser.applicationURL,
+                    origin: .custom,
+                    bookmark: customBrowser.securityScopedBookmark,
+                    prismBundleIdentifier: prismBundleIdentifier
+                ),
+                to: &byBundleIdentifier,
+                discoveryOrder: &identifiersInDiscoveryOrder
+            )
+        }
+
+        return identifiersInDiscoveryOrder.compactMap { byBundleIdentifier[$0] }.flatMap { browser in
+            [browser] + profileDiscovery.profiles(for: browser.bundleIdentifier).map { profile in
+                BrowserDescriptor(
+                    id: profile.browserID(bundleIdentifier: browser.bundleIdentifier),
+                    bundleIdentifier: browser.bundleIdentifier,
+                    displayName: "\(browser.originalDisplayName) · \(profile.displayName)",
+                    applicationURL: browser.applicationURL,
+                    securityScopedBookmark: browser.securityScopedBookmark,
+                    origin: browser.origin,
+                    availability: .available,
+                    selectorOrder: 0,
+                    profile: profile
+                )
+            }
+        }.map { browser in
+            browser.withAlternateName(alternateNames[browser.id])
+        }
+    }
+
+    private nonisolated static func add(
         _ browser: BrowserDescriptor?,
         to browsers: inout [String: BrowserDescriptor],
         discoveryOrder: inout [String]
@@ -164,10 +192,11 @@ final class BrowserCatalogService: BrowserCataloging {
         discoveryOrder.append(browser.bundleIdentifier)
     }
 
-    private func browserDescriptor(
+    private nonisolated static func browserDescriptor(
         at applicationURL: URL,
         origin: BrowserOrigin,
-        bookmark: Data? = nil
+        bookmark: Data? = nil,
+        prismBundleIdentifier: String
     ) -> BrowserDescriptor? {
         guard applicationURL.isFileURL else { return nil }
 
@@ -209,12 +238,12 @@ final class BrowserCatalogService: BrowserCataloging {
         )
     }
 
-    private func uniqueApplicationURLs(_ applicationURLs: [URL]) -> [URL] {
+    private nonisolated static func uniqueApplicationURLs(_ applicationURLs: [URL]) -> [URL] {
         var seen: Set<URL> = []
         return applicationURLs.filter { seen.insert(resolvedApplicationURL($0)).inserted }
     }
 
-    private func resolvedApplicationURL(_ url: URL) -> URL {
+    private nonisolated static func resolvedApplicationURL(_ url: URL) -> URL {
         guard url.isFileURL else { return url }
         return url.resolvingSymlinksInPath().standardizedFileURL
     }

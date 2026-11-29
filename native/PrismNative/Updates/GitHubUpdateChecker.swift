@@ -40,6 +40,10 @@ final class GitHubUpdateChecker: UpdateChecking {
         try session.commitPreparedInstallation()
     }
 
+    func disposeUncommittedUpdateSession() {
+        updateWindow?.session.dispose()
+    }
+
     func showUpdate(_ installer: GitHubPublishedInstaller) {
         if let window = updateWindow,
            window.window?.isVisible == true || window.window?.isMiniaturized == true {
@@ -83,6 +87,8 @@ final class GitHubUpdateChecker: UpdateChecking {
     static let lastCheckKey = "PrismGitHubLastUpdateCheck"
     static let skippedVersionKey = "PrismGitHubSkippedVersion"
     private static let lastNotifiedKey = "PrismGitHubLastNotifiedVersion"
+    private static let releasesETagKey = "PrismGitHubReleasesETag"
+    private static let releasesPayloadKey = "PrismGitHubReleasesPayload"
     private static let interval: TimeInterval = 24 * 60 * 60
 
     var lastUpdateCheckDate: Date? {
@@ -107,13 +113,28 @@ final class GitHubUpdateChecker: UpdateChecking {
         currentVersion: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0",
         defaults: UserDefaults = .standard,
         startAutomatically: Bool = true,
-        loadInstaller: @escaping @MainActor () async throws -> GitHubPublishedInstaller = { try await GitHubPublishedInstallerLookup.load() },
+        loadInstaller: (@MainActor () async throws -> GitHubPublishedInstaller)? = nil,
         present: (@MainActor (UpdateEvent, GitHubPublishedInstaller?) -> Void)? = nil
     ) {
         self.currentVersion = currentVersion
         self.defaults = defaults
         self.startAutomatically = startAutomatically
-        self.loadInstaller = loadInstaller
+        self.loadInstaller = loadInstaller ?? {
+            let cached: GitHubReleaseCacheEntry?
+            if let etag = defaults.string(forKey: Self.releasesETagKey),
+               let payload = defaults.data(forKey: Self.releasesPayloadKey),
+               !etag.isEmpty {
+                cached = GitHubReleaseCacheEntry(etag: etag, payload: payload)
+            } else {
+                cached = nil
+            }
+            let result = try await GitHubPublishedInstallerLookup.loadWithCache(cached: cached)
+            if let updated = result.updatedCache {
+                defaults.set(updated.etag, forKey: Self.releasesETagKey)
+                defaults.set(updated.payload, forKey: Self.releasesPayloadKey)
+            }
+            return result.installer
+        }
         self.present = present
         (events, continuation) = AsyncStream.makeStream()
         scheduleAutomaticChecks()
@@ -171,6 +192,8 @@ final class GitHubUpdateChecker: UpdateChecking {
                 }
             } catch GitHubPublishedInstallerError.noCompatibleRelease {
                 result = .failed(.system(NSLocalizedString("No compatible native installer is published on GitHub yet.", comment: "Update check")))
+            } catch GitHubPublishedInstallerError.rateLimited {
+                result = .failed(.system(NSLocalizedString("update.error.rateLimited", value: "GitHub update check rate limit reached. Please try again later.", comment: "Update check")))
             } catch {
                 result = .failed(.network)
             }

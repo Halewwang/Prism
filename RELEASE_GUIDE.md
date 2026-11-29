@@ -1,5 +1,7 @@
 # 如何在 GitHub 发布应用更新 (Release)
 
+> **归档说明**：本文档仅适用于旧版 Electron 架构（v1.2.5 / v1.10.x）。当前原生 macOS 版本的签名、公证、Sparkle appcast 与公测 DMG 发布流程请以 [native/docs/signing-and-release.md](native/docs/signing-and-release.md) 为准。
+
 目前的 `npm run sync` 命令仅负责同步**源代码**到 GitHub 仓库，它**不会**上传打包好的 `.dmg` 安装包。这是软件开发的标准最佳实践（Git 仓库只存代码，不存大文件）。
 
 要让用户下载到安装包，您需要使用 GitHub 的 **Releases（发布）** 功能。

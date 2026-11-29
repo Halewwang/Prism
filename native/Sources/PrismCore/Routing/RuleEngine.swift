@@ -66,19 +66,37 @@ public enum URLRuleMatcher {
 
             return requestHost == matcherHost || requestHost.hasSuffix(".\(matcherHost)")
         case let .urlContains(value):
-            return url.absoluteString.lowercased().contains(value.lowercased())
+            return url.absoluteString.precomposedStringWithCanonicalMapping.lowercased()
+                .contains(value.precomposedStringWithCanonicalMapping.lowercased())
         case .sourceBundleIdentifier:
             return false
         }
     }
 
     private static func normalizedHost(_ host: String?) -> String? {
-        guard var normalized = host?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() else {
+        guard var normalized = host?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .precomposedStringWithCanonicalMapping
+            .lowercased()
+        else {
             return nil
         }
 
+        while normalized.first == "." {
+            normalized.removeFirst()
+        }
         while normalized.last == "." {
             normalized.removeLast()
+        }
+        guard !normalized.isEmpty else { return nil }
+
+        if !normalized.allSatisfy(\.isASCII) {
+            var components = URLComponents()
+            components.scheme = "https"
+            components.host = normalized
+            if let encoded = components.encodedHost?.lowercased(), !encoded.isEmpty {
+                normalized = encoded
+            }
         }
 
         return normalized.isEmpty ? nil : normalized

@@ -1,4 +1,5 @@
 #include <libproc.h>
+#include <mach/machine.h>
 #include <sys/proc_info.h>
 #include <stdint.h>
 #include <string.h>
@@ -22,6 +23,6 @@ int prism_installer_pid_architecture(int pid, int32_t *type, int32_t *subtype) {
     int bytes = proc_pidinfo(pid, PROC_PIDARCHINFO, 0, &info, sizeof(info));
     if (bytes != sizeof(info)) return 0;
     *type = info.p_cputype;
-    *subtype = info.p_cpusubtype;
+    *subtype = info.p_cpusubtype & ~CPU_SUBTYPE_MASK;
     return 1;
 }

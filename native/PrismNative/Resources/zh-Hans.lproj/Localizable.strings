@@ -804,6 +804,8 @@
 "license.error.revoked" = "该激活码已失效或已被吊销。";
 "license.error.deviceLimitReached" = "该激活码已在 %lld 台 Mac 上激活。请先在其中一台 Mac 的设置中取消激活，再激活新设备。";
 "license.error.trialAlreadyUsed" = "这台 Mac 已使用过 7 天免费试用。";
+"license.error.rateLimited" = "请求过于频繁，请稍候片刻再试。";
+"update.error.rateLimited" = "GitHub 更新检查请求受限，请稍后再试。";
 "license.error.invalidTicket" = "无法验证授权服务器返回的签名凭证，请稍后重试。";
 "license.error.networkUnavailable" = "无法连接授权服务器，请检查网络后重试。";
 "license.error.serverGeneric" = "授权服务返回异常，请稍后重试。";

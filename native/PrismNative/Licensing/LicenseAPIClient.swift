@@ -7,6 +7,7 @@ enum LicenseOperationError: Error, Equatable, Sendable {
     case licenseRevoked
     case deviceLimitReached(maxDevices: Int)
     case trialAlreadyUsed
+    case rateLimited
     case invalidServerTicket
     case networkUnavailable
     case serverError(String)
@@ -41,6 +42,11 @@ enum LicenseOperationError: Error, Equatable, Sendable {
             return String(
                 localized: "license.error.trialAlreadyUsed",
                 defaultValue: "This Mac has already used its 7-day free trial."
+            )
+        case .rateLimited:
+            return String(
+                localized: "license.error.rateLimited",
+                defaultValue: "Too many requests. Please wait a minute and try again."
             )
         case .invalidServerTicket:
             return String(
@@ -153,7 +159,7 @@ struct URLLicenseAPIClient: LicenseAPIClientProtocol {
         throw Self.mapError(statusCode: http.statusCode, envelope: apiError)
     }
 
-    private static func mapError(statusCode: Int, envelope: APIErrorEnvelope?) -> LicenseOperationError {
+    static func mapError(statusCode: Int, envelope: APIErrorEnvelope?) -> LicenseOperationError {
         switch envelope?.error {
         case "invalid_code_format":
             return .invalidCodeFormat
@@ -165,9 +171,10 @@ struct URLLicenseAPIClient: LicenseAPIClientProtocol {
             return .deviceLimitReached(maxDevices: envelope?.maxDevices ?? PrismLicenseTrust.defaultMaxDevices)
         case "trial_already_used":
             return .trialAlreadyUsed
+        case "rate_limited":
+            return .rateLimited
         default:
-            if statusCode == 404 { return .licenseNotFound }
-            if statusCode == 403 { return .licenseRevoked }
+            if statusCode == 429 { return .rateLimited }
             return .serverError(envelope?.message ?? "")
         }
     }
@@ -181,7 +188,7 @@ private struct DeactivateEnvelope: Decodable {
     let deactivated: Bool
 }
 
-private struct APIErrorEnvelope: Decodable {
+struct APIErrorEnvelope: Decodable {
     let error: String?
     let message: String?
     let maxDevices: Int?

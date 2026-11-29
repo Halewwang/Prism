@@ -81,7 +81,10 @@ final class SwiftDataRuleRepository: RuleRepository {
 
     func upsert(_ rule: RoutingRule) throws {
         do {
-            if let record = try context.fetch(FetchDescriptor<RuleRecord>()).first(where: { $0.id == rule.id }) {
+            let targetID = rule.id
+            var descriptor = FetchDescriptor<RuleRecord>(predicate: #Predicate { $0.id == targetID })
+            descriptor.fetchLimit = 1
+            if let record = try context.fetch(descriptor).first {
                 try record.replace(with: rule)
             } else {
                 context.insert(try RuleRecord(rule: rule))
@@ -96,8 +99,9 @@ final class SwiftDataRuleRepository: RuleRepository {
     func updatePriorities(_ rules: [RoutingRule]) throws {
         do {
             let records = try context.fetch(FetchDescriptor<RuleRecord>())
+            let recordsByID = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) })
             for rule in rules {
-                guard let record = records.first(where: { $0.id == rule.id }) else {
+                guard let record = recordsByID[rule.id] else {
                     throw RuleRepositoryError.missingRule(rule.id)
                 }
                 try record.replace(with: rule)
@@ -111,7 +115,9 @@ final class SwiftDataRuleRepository: RuleRepository {
 
     func delete(id: UUID) throws {
         do {
-            if let record = try context.fetch(FetchDescriptor<RuleRecord>()).first(where: { $0.id == id }) {
+            var descriptor = FetchDescriptor<RuleRecord>(predicate: #Predicate { $0.id == id })
+            descriptor.fetchLimit = 1
+            if let record = try context.fetch(descriptor).first {
                 context.delete(record)
                 try commit(context)
             }
@@ -154,10 +160,11 @@ final class SwiftDataHistoryRepository: HistoryRepository {
 
     func recent(limit: Int, newerThan: Date) throws -> [HistoryEntry] {
         guard limit > 0 else { return [] }
-        let descriptor = FetchDescriptor<HistoryRecord>(
+        var descriptor = FetchDescriptor<HistoryRecord>(
             predicate: #Predicate { $0.createdAt >= newerThan },
             sortBy: [SortDescriptor(\.createdAt, order: .reverse)]
         )
+        descriptor.fetchLimit = limit
         let records = try context.fetch(descriptor)
         var migratedLegacyURL = false
         do {
@@ -331,7 +338,7 @@ final class SwiftDataBrowserPreferenceRepository: BrowserPreferenceRepository {
     }
 
     func orderedBrowserIDs() throws -> [BrowserID] {
-        guard let record = try context.fetch(FetchDescriptor<BrowserOrderRecord>()).first(where: { $0.key == "primary" }) else {
+        guard let record = try fetchPrimaryOrderRecord() else {
             return []
         }
         return try record.browserIDs()
@@ -339,7 +346,7 @@ final class SwiftDataBrowserPreferenceRepository: BrowserPreferenceRepository {
 
     func saveOrder(_ ids: [BrowserID]) throws {
         do {
-            if let record = try context.fetch(FetchDescriptor<BrowserOrderRecord>()).first(where: { $0.key == "primary" }) {
+            if let record = try fetchPrimaryOrderRecord() {
                 try record.replace(with: ids)
             } else {
                 context.insert(try BrowserOrderRecord(ids: ids))
@@ -352,7 +359,7 @@ final class SwiftDataBrowserPreferenceRepository: BrowserPreferenceRepository {
     }
 
     func hiddenBrowserIDs() throws -> [BrowserID] {
-        try context.fetch(FetchDescriptor<BrowserOrderRecord>()).first(where: { $0.key == "primary" })?.hiddenBrowserIDs() ?? []
+        try fetchPrimaryOrderRecord()?.hiddenBrowserIDs() ?? []
     }
 
     func saveHiddenBrowserIDs(_ ids: [BrowserID]) throws {
@@ -360,7 +367,7 @@ final class SwiftDataBrowserPreferenceRepository: BrowserPreferenceRepository {
     }
 
     func recentBrowserIDs() throws -> [BrowserID] {
-        try context.fetch(FetchDescriptor<BrowserOrderRecord>()).first(where: { $0.key == "primary" })?.recentBrowserIDs() ?? []
+        try fetchPrimaryOrderRecord()?.recentBrowserIDs() ?? []
     }
 
     func saveRecentBrowserIDs(_ ids: [BrowserID]) throws {
@@ -368,17 +375,33 @@ final class SwiftDataBrowserPreferenceRepository: BrowserPreferenceRepository {
     }
 
     func browserAlternateNames() throws -> [BrowserID: String] {
-        try context.fetch(FetchDescriptor<BrowserOrderRecord>()).first(where: { $0.key == "primary" })?.alternateNames() ?? [:]
+        try fetchPrimaryOrderRecord()?.alternateNames() ?? [:]
     }
 
     func saveBrowserAlternateNames(_ names: [BrowserID: String]) throws {
         try updatePrimaryOrderRecord { try $0.replaceAlternateNames(with: names) }
     }
 
+    private func fetchPrimaryOrderRecord() throws -> BrowserOrderRecord? {
+        var descriptor = FetchDescriptor<BrowserOrderRecord>(
+            predicate: #Predicate { $0.key == "primary" }
+        )
+        descriptor.fetchLimit = 1
+        return try context.fetch(descriptor).first
+    }
+
+    private func fetchCustomBrowserRecord(id rawID: String) throws -> CustomBrowserRecord? {
+        var descriptor = FetchDescriptor<CustomBrowserRecord>(
+            predicate: #Predicate { $0.id == rawID }
+        )
+        descriptor.fetchLimit = 1
+        return try context.fetch(descriptor).first
+    }
+
     private func updatePrimaryOrderRecord(_ update: (BrowserOrderRecord) throws -> Void) throws {
         do {
             let record: BrowserOrderRecord
-            if let existing = try context.fetch(FetchDescriptor<BrowserOrderRecord>()).first(where: { $0.key == "primary" }) {
+            if let existing = try fetchPrimaryOrderRecord() {
                 record = existing
             } else {
                 record = try BrowserOrderRecord(ids: [])
@@ -405,7 +428,7 @@ final class SwiftDataBrowserPreferenceRepository: BrowserPreferenceRepository {
 
     func upsertCustomBrowser(_ browser: BrowserDescriptor) throws {
         do {
-            if let record = try context.fetch(FetchDescriptor<CustomBrowserRecord>()).first(where: { $0.id == browser.id.rawValue }) {
+            if let record = try fetchCustomBrowserRecord(id: browser.id.rawValue) {
                 record.replace(with: browser)
             } else {
                 context.insert(CustomBrowserRecord(browser: browser))
@@ -419,7 +442,7 @@ final class SwiftDataBrowserPreferenceRepository: BrowserPreferenceRepository {
 
     func deleteCustomBrowser(id: BrowserID) throws {
         do {
-            if let record = try context.fetch(FetchDescriptor<CustomBrowserRecord>()).first(where: { $0.id == id.rawValue }) {
+            if let record = try fetchCustomBrowserRecord(id: id.rawValue) {
                 context.delete(record)
                 try context.save()
             }
@@ -439,7 +462,7 @@ final class SwiftDataSettingsRepository: SettingsRepository {
     }
 
     func load() throws -> AppSettings {
-        guard let record = try context.fetch(FetchDescriptor<SettingsRecord>()).first(where: { $0.key == "current" }) else {
+        guard let record = try fetchCurrentSettingsRecord() else {
             return .defaults
         }
         return try record.appSettings()
@@ -447,7 +470,7 @@ final class SwiftDataSettingsRepository: SettingsRepository {
 
     func save(_ settings: AppSettings) throws {
         do {
-            if let record = try context.fetch(FetchDescriptor<SettingsRecord>()).first(where: { $0.key == "current" }) {
+            if let record = try fetchCurrentSettingsRecord() {
                 record.replace(with: settings)
             } else {
                 context.insert(SettingsRecord(settings: settings))
@@ -457,6 +480,14 @@ final class SwiftDataSettingsRepository: SettingsRepository {
             context.rollback()
             throw error
         }
+    }
+
+    private func fetchCurrentSettingsRecord() throws -> SettingsRecord? {
+        var descriptor = FetchDescriptor<SettingsRecord>(
+            predicate: #Predicate { $0.key == "current" }
+        )
+        descriptor.fetchLimit = 1
+        return try context.fetch(descriptor).first
     }
 }
 

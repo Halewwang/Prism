@@ -24,6 +24,7 @@ actor AtomicPendingRequestStore: PendingRequestStore, PersistenceWarningSource {
     }
 
     func load() async throws -> PendingRequestSnapshot {
+        cleanupStaleTemporaryFiles()
         let fileURL = recoveryFileURL
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
             return PendingRequestSnapshot(pendingRequests: [], terminalRecords: [])
@@ -60,6 +61,24 @@ actor AtomicPendingRequestStore: PendingRequestStore, PersistenceWarningSource {
 
     private var recoveryFileURL: URL {
         directory.appending(path: Self.filename)
+    }
+
+    private func cleanupStaleTemporaryFiles() {
+        let fileManager = FileManager.default
+        guard let entries = try? fileManager.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
+            options: []
+        ) else { return }
+        let prefix = ".\(Self.filename)."
+        for entry in entries {
+            let name = entry.lastPathComponent
+            guard name.hasPrefix(prefix), name.hasSuffix(".tmp") else { continue }
+            let values = try? entry.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            if values?.isRegularFile == true, values?.isSymbolicLink != true {
+                try? fileManager.removeItem(at: entry)
+            }
+        }
     }
 
     private func write(_ snapshot: PendingRequestSnapshot) throws {

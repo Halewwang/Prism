@@ -1,5 +1,7 @@
 # Prism 功能优化与使用指南
 
+> **归档说明**：本文档记录的是旧版 Electron 架构（v1.x）的实现与说明，已不再适用于当前原生 SwiftUI / AppKit macOS 版本。当前文档请见 [README.md](README.md) 与 [native/docs/signing-and-release.md](native/docs/signing-and-release.md)。
+
 ## 1. 来源 App 识别与显示优化
 
 我们对来源 App 的识别机制进行了全面升级，确保在历史记录和弹窗中能够准确显示唤起链接的应用程序。

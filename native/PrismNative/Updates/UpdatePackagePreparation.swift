@@ -400,8 +400,29 @@ private final class UpdateCommand: @unchecked Sendable {
     private let lock = NSLock()
     private var process: Process?
     private var cancelled = false
-    private func cancel() { lock.lock(); cancelled = true; let current = process; lock.unlock(); if current?.isRunning == true { current?.terminate() } }
-    @discardableResult static func run(_ executable: String, _ arguments: [String], ignoreCancellation: Bool = false) async throws -> String {
+    private var timedOut = false
+    private var finished = false
+    private func cancel() {
+        lock.lock()
+        cancelled = true
+        let current = finished ? nil : process
+        lock.unlock()
+        if current?.isRunning == true { current?.terminate() }
+    }
+    private func markTimedOut() {
+        lock.lock()
+        guard !finished else { lock.unlock(); return }
+        timedOut = true
+        let current = process
+        lock.unlock()
+        if current?.isRunning == true { current?.terminate() }
+    }
+    @discardableResult static func run(
+        _ executable: String,
+        _ arguments: [String],
+        ignoreCancellation: Bool = false,
+        timeout: TimeInterval = 120
+    ) async throws -> String {
         let command = UpdateCommand()
         return try await withTaskCancellationHandler {
             if !ignoreCancellation { try Task.checkCancellation() }
@@ -418,11 +439,21 @@ private final class UpdateCommand: @unchecked Sendable {
                     if command.cancelled && !ignoreCancellation { command.lock.unlock(); continuation.resume(throwing: CancellationError()); return }
                     command.process = process
                     do { try process.run(); command.lock.unlock() } catch { command.lock.unlock(); continuation.resume(throwing: error); return }
+                    let watchdog = DispatchWorkItem { command.markTimedOut() }
+                    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout, execute: watchdog)
                     // Drain before waiting so verbose process output cannot fill a pipe and deadlock.
                     let data = output.fileHandleForReading.readDataToEndOfFile()
                     process.waitUntilExit()
-                    if process.terminationStatus == 0 { continuation.resume(returning: String(decoding: data, as: UTF8.self)) }
-                    else { continuation.resume(throwing: UpdatePreparationError.commandFailed(executable)) }
+                    watchdog.cancel()
+                    command.lock.lock()
+                    command.finished = true
+                    let didTimeOut = command.timedOut
+                    command.lock.unlock()
+                    if !didTimeOut && process.terminationStatus == 0 {
+                        continuation.resume(returning: String(decoding: data, as: UTF8.self))
+                    } else {
+                        continuation.resume(throwing: UpdatePreparationError.commandFailed(executable))
+                    }
                 }
             }
         } onCancel: { if !ignoreCancellation { command.cancel() } }

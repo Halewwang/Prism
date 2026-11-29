@@ -20,11 +20,12 @@ final class ApplicationIconProvider: ApplicationIconProviding {
     private let applicationURL: (String) -> URL?
     private let loadInstalledApplications: @Sendable () -> [InstalledApplication]
     private var installedApplications: [InstalledApplication]?
+    private var indexedInstalledHosts: [String: URL?]?
     private var preloadTask: Task<Void, Never>?
-    // shortcut: Icons refresh when this provider is recreated; add workspace invalidation for live installation changes.
     private var icons: [URL: NSImage] = [:]
     private var applicationURLs: [String: URL] = [:]
     private var missingBundleIdentifiers: Set<String> = []
+    private static let maxCachedMissingBundleIDs = 512
 
     init(
         workspace: any WorkspaceClient = SystemWorkspaceClient(),
@@ -41,11 +42,13 @@ final class ApplicationIconProvider: ApplicationIconProviding {
         let loader = loadInstalledApplications
         preloadTask = Task { @MainActor [weak self] in
             let loaded = await Task.detached(priority: .utility) {
-                loader()
+                let apps = loader()
+                return (apps, Self.buildHostIndex(from: apps))
             }.value
             guard let self else { return }
             if self.installedApplications == nil {
-                self.installedApplications = loaded
+                self.installedApplications = loaded.0
+                self.indexedInstalledHosts = loaded.1
             }
             self.preloadTask = nil
         }
@@ -63,6 +66,9 @@ final class ApplicationIconProvider: ApplicationIconProviding {
         guard let url = applicationURLs[bundleIdentifier] ?? applicationURL(bundleIdentifier)
             ?? installedApplicationURL(matching: bundleIdentifier)
         else {
+            if missingBundleIdentifiers.count >= Self.maxCachedMissingBundleIDs {
+                missingBundleIdentifiers.removeAll(keepingCapacity: true)
+            }
             missingBundleIdentifiers.insert(bundleIdentifier)
             return nil
         }
@@ -71,12 +77,32 @@ final class ApplicationIconProvider: ApplicationIconProviding {
     }
 
     private func installedApplicationURL(matching bundleIdentifier: String) -> URL? {
-        let applications = installedApplications ?? loadInstalledApplications()
-        installedApplications = applications
-        let matches = applications.filter {
-            !SourceBundleIdentity.isHelper($0.bundleIdentifier)
-                && SourceBundleIdentity.matches(bundleIdentifier, $0.bundleIdentifier)
+        if indexedInstalledHosts == nil {
+            let applications = installedApplications ?? loadInstalledApplications()
+            installedApplications = applications
+            indexedInstalledHosts = Self.buildHostIndex(from: applications)
         }
-        return matches.count == 1 ? matches[0].applicationURL : nil
+        guard let canonical = SourceBundleIdentity.canonical(bundleIdentifier),
+              let entry = indexedInstalledHosts?[canonical]
+        else {
+            return nil
+        }
+        return entry
+    }
+
+    private nonisolated static func buildHostIndex(from applications: [InstalledApplication]) -> [String: URL?] {
+        var index: [String: URL?] = [:]
+        var ambiguous: Set<String> = []
+        for app in applications where !SourceBundleIdentity.isHelper(app.bundleIdentifier) {
+            guard let canonical = SourceBundleIdentity.canonical(app.bundleIdentifier) else { continue }
+            if ambiguous.contains(canonical) { continue }
+            if index[canonical] != nil {
+                index[canonical] = .some(nil)
+                ambiguous.insert(canonical)
+            } else {
+                index[canonical] = app.applicationURL
+            }
+        }
+        return index
     }
 }

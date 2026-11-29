@@ -337,3 +337,15 @@ private func rule(
     paused.automaticRulesEnabled = false
     #expect(engine.matchingRule(request: request, rules: [sourceRule], settings: paused) == nil)
 }
+
+@Test func hostMatchersNormalizeIDNAPunycodeUnicodeNFCAndLeadingDots() throws {
+    let punycodeURL = try #require(URL(string: "https://xn--mnchen-3ya.de/path"))
+    let subPunycodeURL = try #require(URL(string: "https://blog.xn--mnchen-3ya.de/post"))
+    let chineseURL = try #require(URL(string: "https://xn--fsqu00a.xn--fiqs8s/"))
+
+    #expect(URLRuleMatcher.matches(.exactHost("münchen.de"), url: punycodeURL))
+    #expect(URLRuleMatcher.matches(.exactHost("mu\u{0308}nchen.de"), url: punycodeURL))
+    #expect(URLRuleMatcher.matches(.exactHost(".münchen.de."), url: punycodeURL))
+    #expect(URLRuleMatcher.matches(.hostAndSubdomains(".münchen.de"), url: subPunycodeURL))
+    #expect(URLRuleMatcher.matches(.exactHost("例子.中国"), url: chineseURL))
+}

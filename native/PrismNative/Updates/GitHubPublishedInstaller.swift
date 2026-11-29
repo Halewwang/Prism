@@ -43,6 +43,11 @@ struct GitHubPublishedInstaller: Equatable, Sendable {
     }
 }
 
+struct GitHubReleaseCacheEntry: Equatable, Sendable {
+    let etag: String
+    let payload: Data
+}
+
 enum GitHubPublishedInstallerLookup {
     private static let maximumAPIResponseBytes = 2 * 1024 * 1024
 
@@ -50,6 +55,14 @@ enum GitHubPublishedInstallerLookup {
         from releasesURL: URL = GitHubPublishedInstaller.releasesAPIURL,
         session: URLSession? = nil
     ) async throws -> GitHubPublishedInstaller {
+        try await loadWithCache(from: releasesURL, session: session, cached: nil).installer
+    }
+
+    static func loadWithCache(
+        from releasesURL: URL = GitHubPublishedInstaller.releasesAPIURL,
+        session: URLSession? = nil,
+        cached: GitHubReleaseCacheEntry?
+    ) async throws -> (installer: GitHubPublishedInstaller, updatedCache: GitHubReleaseCacheEntry?) {
         let ephemeralSession: URLSession?
         let activeSession: URLSession
         if let session {
@@ -72,14 +85,32 @@ enum GitHubPublishedInstallerLookup {
         var request = URLRequest(url: releasesURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("Prism", forHTTPHeaderField: "User-Agent")
+        if let cached, !cached.etag.isEmpty {
+            request.setValue(cached.etag, forHTTPHeaderField: "If-None-Match")
+        }
         let (data, response) = try await activeSession.data(for: request)
-        guard let http = response as? HTTPURLResponse,
-              (200..<300).contains(http.statusCode),
+        guard let http = response as? HTTPURLResponse else {
+            throw GitHubPublishedInstallerError.unavailable
+        }
+        if http.statusCode == 304, let cached, cached.payload.count <= maximumAPIResponseBytes {
+            return (try decode(cached.payload), cached)
+        }
+        if http.statusCode == 429 || (http.statusCode == 403 && http.value(forHTTPHeaderField: "X-RateLimit-Remaining") == "0") {
+            throw GitHubPublishedInstallerError.rateLimited
+        }
+        guard (200..<300).contains(http.statusCode),
               data.count <= maximumAPIResponseBytes
         else {
             throw GitHubPublishedInstallerError.unavailable
         }
-        return try decode(data)
+        let installer = try decode(data)
+        let updatedCache: GitHubReleaseCacheEntry?
+        if let etag = http.value(forHTTPHeaderField: "ETag"), !etag.isEmpty {
+            updatedCache = GitHubReleaseCacheEntry(etag: etag, payload: data)
+        } else {
+            updatedCache = nil
+        }
+        return (installer, updatedCache)
     }
 
     static var defaultIncludePrereleases: Bool {
@@ -176,4 +207,5 @@ enum GitHubPublishedInstallerLookup {
 enum GitHubPublishedInstallerError: Error, Equatable {
     case unavailable
     case noCompatibleRelease
+    case rateLimited
 }

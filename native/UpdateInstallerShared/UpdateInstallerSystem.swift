@@ -7,8 +7,30 @@ private func installerProcPIDPath(_ pid: Int32, _ buffer: UnsafeMutableRawPointe
 @_silgen_name("prism_installer_pid_identity")
 private func installerPIDIdentity(_ pid: Int32, _ seconds: UnsafeMutablePointer<UInt64>, _ microseconds: UnsafeMutablePointer<UInt64>, _ uid: UnsafeMutablePointer<UInt32>) -> Int32
 
+private final class ProcessTimeoutState: @unchecked Sendable {
+    private let lock = NSLock()
+    private var finished = false
+    private var timedOut = false
+
+    func triggerTimeout(process: Process) {
+        lock.lock()
+        guard !finished else { lock.unlock(); return }
+        timedOut = true
+        lock.unlock()
+        if process.isRunning { process.terminate() }
+    }
+
+    func finishAndDidTimeOut() -> Bool {
+        lock.lock()
+        finished = true
+        let result = timedOut
+        lock.unlock()
+        return result
+    }
+}
+
 struct InstallerSystem {
-    static func run(_ executable: String, _ arguments: [String]) throws -> Data {
+    static func run(_ executable: String, _ arguments: [String], timeout: TimeInterval = 120) throws -> Data {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
@@ -17,9 +39,14 @@ struct InstallerSystem {
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         try process.run()
+        let timeoutState = ProcessTimeoutState()
+        let watchdog = DispatchWorkItem { timeoutState.triggerTimeout(process: process) }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout, execute: watchdog)
         let data = output.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        guard process.terminationStatus == 0 else { throw UpdateInstallationError.invalidApplication }
+        watchdog.cancel()
+        let didTimeOut = timeoutState.finishAndDidTimeOut()
+        guard !didTimeOut, process.terminationStatus == 0 else { throw UpdateInstallationError.invalidApplication }
         return data
     }
 

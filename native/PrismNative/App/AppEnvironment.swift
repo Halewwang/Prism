@@ -238,6 +238,11 @@ final class AppEnvironment: RuntimeLinkPersistenceWarningPresenting {
         self.route = route
     }
 
+    func synchronizePersistedSettings(_ persisted: AppSettings) {
+        settings = persisted
+        unmatchedBehavior = persisted.unmatchedBehavior
+    }
+
     func stageSelectorRulePrefill(_ prefill: SelectorRulePrefill) {
         pendingSelectorRulePrefill = prefill
         route = .rules

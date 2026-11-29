@@ -11,8 +11,8 @@ GitHub 检查包含原生公开测试预发布版本，从 `1.11.0` 起仅识别
 - `DEVELOPER_ID_APPLICATION`：Developer ID Application 证书名称。
 - `DEVELOPMENT_TEAM`：Apple Team ID。
 - `NOTARY_PROFILE`：已由 `notarytool store-credentials` 保存的钥匙串 profile。
-- `SPARKLE_PUBLIC_ED_KEY`：Sparkle EdDSA 公钥。
-- `SPARKLE_ED_PRIVATE_KEY`：Sparkle EdDSA 私钥，仅通过标准输入提供给 `generate_appcast`。
+- `SPARKLE_PUBLIC_ED_KEY`：Sparkle EdDSA 公钥（32 字节 Base64）。
+- `SPARKLE_ED_PRIVATE_KEY_FILE`：Sparkle EdDSA 私钥文件路径（要求文件权限 `0600`，严禁写入仓库或通过普通环境变量透传给无关子进程）。
 - `SPARKLE_TOOLS_ROOT`：包含 `bin/generate_appcast` 的已验证 Sparkle 工具目录。
 
 ## 生成与核验
@@ -24,7 +24,7 @@ Finder 的路径栏和状态栏可能遵循用户的全局显示偏好；中英�
 ```zsh
 cd native
 SPARKLE_PUBLIC_ED_KEY='…' \
-SPARKLE_ED_PRIVATE_KEY='…' \
+SPARKLE_ED_PRIVATE_KEY_FILE='/absolute/protected/path/sparkle-ed25519.key' \
 SPARKLE_TOOLS_ROOT='/absolute/path/to/sparkle-tools' \
 DEVELOPER_ID_APPLICATION='Developer ID Application: …' \
 DEVELOPMENT_TEAM='…' \
@@ -69,3 +69,12 @@ python3 scripts/smoke-public-test-launch.py /Applications/Prism.app
 ```
 
 发布前还应在 `/Applications` 安装位置运行上述隔离启动检查，并从 GitHub 草稿重新下载文件核对哈希。不能只凭 `codesign --verify` 判断能否启动；v1.13.0 的嵌入式 Sparkle 曾通过静态签名检查，却被 macOS 运行时库校验拒绝。
+
+## Pro 授权与商业化上线前核验清单
+
+当前 `PrismLicenseTrust.isPaywallEnabled` 与官网 `website/src/pricing.ts` 中的 `pricing.enabled` 默认保持关闭。在正式开启 Pro 付费墙前，必须逐项确认：
+
+1. **自定义域名可达性**：为 Cloudflare Workers 授权服务（`PrismLicenseTrust.apiBaseURL`）和官网（`PrismLicenseTrust.purchaseURL`）绑定自有 HTTPS 域名，并实测中国大陆与海外直连可用（避免 `workers.dev` / `vercel.app` 阻断）。
+2. **Ed25519 生产公钥核验**：核对 `PrismLicenseTrust.productionPublicKeyBase64` 与 Cloudflare Workers Secret `LICENSE_PRIVATE_KEY_BASE64` 为同一对 32 字节密钥，且已部署 D1 迁移 `0001_init.sql` 与 `0002_active_device_unique_index.sql` 以及 `[[ratelimits]]` 限流绑定。
+3. **收款链接与价格配置**：在 `website/src/pricing.ts` 填写海外（Stripe/Lemon Squeezy 等）与国内（爱发电等）真实结账 URL 及价格，确认不再回落至旧版 DMG 下载。
+4. **合规披露**：上线隐私政策、服务条款与退款政策页面，明确披露试用/激活期间向授权服务器发送的硬件 UUID 单向哈希与机型型号，并补齐仓库许可证声明。

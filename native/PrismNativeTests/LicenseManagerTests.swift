@@ -74,6 +74,15 @@ struct LicenseManagerTests {
         #expect(api.deactivatedCodes == ["PRISM-7K9M-2X4P-Q8W3-V5N1"])
     }
 
+    @Test func apiErrorMappingTrustsOnlyJSONErrorCodesAndHandlesRateLimits() {
+        #expect(URLLicenseAPIClient.mapError(statusCode: 403, envelope: nil) == .serverError(""))
+        #expect(URLLicenseAPIClient.mapError(statusCode: 404, envelope: nil) == .serverError(""))
+        #expect(URLLicenseAPIClient.mapError(statusCode: 429, envelope: nil) == .rateLimited)
+        #expect(URLLicenseAPIClient.mapError(statusCode: 429, envelope: APIErrorEnvelope(error: "rate_limited", message: "slow down", maxDevices: nil)) == .rateLimited)
+        #expect(URLLicenseAPIClient.mapError(statusCode: 403, envelope: APIErrorEnvelope(error: "license_revoked", message: nil, maxDevices: nil)) == .licenseRevoked)
+        #expect(URLLicenseAPIClient.mapError(statusCode: 404, envelope: APIErrorEnvelope(error: "license_not_found", message: nil, maxDevices: nil)) == .licenseNotFound)
+    }
+
     @Test func legacyPreviewSettingDowngradesUntilUnlockedAndSurvivesResetSettings() async throws {
         let settingsRepo = InMemorySettingsRepository()
         var legacySettings = AppSettings.defaults

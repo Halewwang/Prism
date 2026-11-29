@@ -146,6 +146,9 @@ final class ProductionAppComposition {
         )
         let outcomes = routingOutcomeCenter ?? LinkRoutingOutcomeCenter()
         linkRoutingCoordinator.connectOutcomeReporter(outcomes)
+        linkRoutingCoordinator.onSettingsSaved = { [weak environment] persisted in
+            environment?.synchronizePersistedSettings(persisted)
+        }
 
         self.environment = environment
         self.recoveryQueue = recoveryQueue

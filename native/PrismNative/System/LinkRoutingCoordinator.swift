@@ -224,6 +224,7 @@ final class LinkRoutingCoordinator: LinkRoutingCoordinating {
             || !storageBlockedRequests.isEmpty
     }
     weak var continuationRequester: (any LinkRoutingContinuationRequesting)?
+    var onSettingsSaved: (@MainActor (AppSettings) -> Void)?
 
     init(
         queue: LinkRequestQueue,
@@ -1253,6 +1254,7 @@ final class LinkRoutingCoordinator: LinkRoutingCoordinating {
             var updated = try settingsRepository.load()
             updated.lastUsedBrowserID = browserID
             try settingsRepository.save(updated)
+            onSettingsSaved?(updated)
         } catch {
             warningPresenter.present(.settingsNotSaved)
         }

@@ -132,8 +132,12 @@ final class BootstrapLinkBuffer {
     }
 
     nonisolated static func accepts(_ url: URL) -> Bool {
-        guard let scheme = url.scheme?.lowercased() else { return false }
-        return scheme == "http" || scheme == "https"
+        guard let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = url.host,
+              !host.isEmpty
+        else { return false }
+        return true
     }
 }
 
@@ -503,11 +507,12 @@ final class LinkIntakeService: LinkRoutingContinuationRequesting {
                 reportRecoveryState()
             }
             drainTask = nil
+            // Consult live `routingEnabled` (rather than the parameter captured at start)
+            // so `cancelUpdateTermination()` mid-drain still triggers routing when finished.
+            let shouldRouteNow = routingEnabled && !persistencePaused
             if !failed, restorationFinished, bootstrap.first() != nil {
-                startDrainWorkerIfNeeded(
-                    routeAfterDraining: routeAfterDraining && routingEnabled
-                )
-            } else if !failed, routeAfterDraining {
+                startDrainWorkerIfNeeded(routeAfterDraining: shouldRouteNow)
+            } else if !failed, (routeAfterDraining || shouldRouteNow) {
                 requestRoutingIfEnabled()
             }
         }

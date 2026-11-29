@@ -11,8 +11,19 @@ struct PrismNativeApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandGroup(replacing: .appInfo) {
-                Button("About Prism") { PrismAboutWindowController.shared.present() }
+                Button("About Prism") {
+                    PrismAboutWindowController.shared.present(
+                        licenseManager: appDelegate.environment.licenseManager,
+                        showLicenseBadge: appDelegate.environment.paywallEnabled
+                    )
+                }
                 Divider()
+                if appDelegate.environment.paywallEnabled {
+                    Button("license.menu.manage") {
+                        appDelegate.environment.stageLicenseActivation()
+                        appDelegate.composition.mainWindowOpening.open(route: .settings)
+                    }
+                }
                 Button("Check for Updates") {
                     appDelegate.environment.updateChecker.checkForUpdates()
                 }

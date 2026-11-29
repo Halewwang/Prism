@@ -45,26 +45,10 @@ struct LinkPreviewView: View {
             .clipShape(RoundedRectangle(cornerRadius: 15))
             .overlay(alignment: .topLeading) {
                 if browserCandidatesVisible, geometry.size.width < LinkPreviewMetrics.compactBreakpoint {
-                    browserCandidates
-                        .frame(width: candidatesFrame.width, height: candidatesFrame.height)
-                        .background(SelectorPalette.field, in: RoundedRectangle(cornerRadius: 10))
-                        .overlay { RoundedRectangle(cornerRadius: 10).stroke(contrast == .increased ? SelectorPalette.highContrastBorder : SelectorPalette.border, lineWidth: contrast == .increased ? 1 : 0.5) }
-                        .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
-                        .offset(x: candidatesFrame.minX, y: candidatesFrame.minY)
+                    browserCandidatesOverlay(frame: candidatesFrame)
                 }
             }
-            .background(LinkPreviewKeyboardBridge(
-                onShortcut: handleBrowserShortcut, onZoom: web.zoom,
-                onInitialNavigation: handleInitialBrowserNavigation,
-                onPointerDown: { point in
-                    if browserCandidatesVisible, !candidatesFrame.contains(point) {
-                        browserCandidatesVisible = false
-                        browsersFocused = false
-                        initialBrowserNavigationEnabled = false
-                    }
-                },
-                onResignKey: { browserCandidatesVisible = false; browsersFocused = false }
-            ))
+            .background(keyboardBridge(width: geometry.size.width, candidatesFrame: candidatesFrame))
             .onChange(of: geometry.size.width) { _, width in
                 if width >= LinkPreviewMetrics.compactBreakpoint { browserCandidatesVisible = false }
             }
@@ -78,7 +62,14 @@ struct LinkPreviewView: View {
                 Task { await model.activateShortcut(number) }
             }
         }
-        .onExitCommand { Task { await model.cancel() } }
+        .onExitCommand {
+            if addressFocused {
+                model.revertAddressEdit()
+                addressFocused = false
+            } else {
+                Task { await model.cancel() }
+            }
+        }
         .task { await model.prepareForPresentation() }
         .onChange(of: web.currentURL) { _, url in model.previewURL = url }
         .onChange(of: model.browsers.count) { _, count in
@@ -92,16 +83,52 @@ struct LinkPreviewView: View {
             if !focused { browserCandidatesVisible = false }
         }
         .onChange(of: addressFocused) { _, focused in
+            model.isEditingAddress = focused
             if focused {
                 initialBrowserNavigationEnabled = false
                 browserCandidatesVisible = false
                 browsersFocused = false
+            } else {
+                model.revertAddressEdit()
             }
         }
         .onChange(of: model.previewRequiresRecovery) { _, recovery in
             web.navigationEnabled = !recovery
             if recovery { web.webView.stopLoading() }
         }
+    }
+
+    private func browserCandidatesOverlay(frame: CGRect) -> some View {
+        let strokeColor = contrast == .increased ? SelectorPalette.highContrastBorder : SelectorPalette.border
+        let strokeWidth: CGFloat = contrast == .increased ? 1 : 0.5
+        return browserCandidates
+            .frame(width: frame.width, height: frame.height)
+            .background(SelectorPalette.field, in: RoundedRectangle(cornerRadius: 10))
+            .overlay { RoundedRectangle(cornerRadius: 10).stroke(strokeColor, lineWidth: strokeWidth) }
+            .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
+            .offset(x: frame.minX, y: frame.minY)
+    }
+
+    private func keyboardBridge(width: CGFloat, candidatesFrame: CGRect) -> LinkPreviewKeyboardBridge {
+        let isCompact = width < LinkPreviewMetrics.compactBreakpoint
+        return LinkPreviewKeyboardBridge(
+            onShortcut: handleBrowserShortcut,
+            onZoom: web.zoom,
+            onInitialNavigation: { action in
+                handleInitialBrowserNavigation(action, compact: isCompact)
+            },
+            onPointerDown: { point in
+                if browserCandidatesVisible, !candidatesFrame.contains(point) {
+                    browserCandidatesVisible = false
+                    browsersFocused = false
+                    initialBrowserNavigationEnabled = false
+                }
+            },
+            onResignKey: {
+                browserCandidatesVisible = false
+                browsersFocused = false
+            }
+        )
     }
 
     @ViewBuilder
@@ -141,6 +168,7 @@ struct LinkPreviewView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(model.sourceHelp)
+        .accessibilityValue(model.pendingAccessibilityValue ?? "")
         .help(model.sourceHelp)
         .accessibilityIdentifier("linkPreview.source")
     }
@@ -149,6 +177,20 @@ struct LinkPreviewView: View {
         HStack(spacing: 4) {
             navigationButton("chevron.left", label: String(localized: "preview.back", defaultValue: "Back"), enabled: web.canGoBack && !model.previewRequiresRecovery, id: "back", action: web.goBack)
             navigationButton("chevron.right", label: String(localized: "preview.forward", defaultValue: "Forward"), enabled: web.canGoForward && !model.previewRequiresRecovery, id: "forward", action: web.goForward)
+            Image(systemName: web.isSecureConnection ? "lock.fill" : "exclamationmark.triangle.fill")
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(web.isSecureConnection ? SelectorPalette.secondaryText : Color.orange)
+                .frame(width: 14, height: 14)
+                .accessibilityLabel(
+                    web.isSecureConnection
+                        ? String(localized: "preview.security.https", defaultValue: "Secure HTTPS connection")
+                        : String(localized: "preview.security.insecure", defaultValue: "Not secure (HTTP or mixed content)")
+                )
+                .help(
+                    web.isSecureConnection
+                        ? String(localized: "preview.security.https", defaultValue: "Secure HTTPS connection")
+                        : String(localized: "preview.security.insecure", defaultValue: "Not secure (HTTP or mixed content)")
+                )
             TextField(String(localized: "selector.url", defaultValue: "Link"), text: $model.addressText)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12)).foregroundStyle(SelectorPalette.secondaryText)
@@ -420,12 +462,17 @@ struct LinkPreviewView: View {
         model.previewURL = web.handoffURL
         Task { await model.activateSelected() }
     }
-    private func handleInitialBrowserNavigation(_ action: LinkPreviewBrowserNavigationAction) -> Bool {
+    private func handleInitialBrowserNavigation(_ action: LinkPreviewBrowserNavigationAction, compact: Bool) -> Bool {
         guard initialBrowserNavigationEnabled, !model.isPerformingAction, model.selectedBrowser != nil else { return false }
         switch action {
-        case .previous: moveBrowserSelection(previous: true, revealCandidates: true)
-        case .next: moveBrowserSelection(previous: false, revealCandidates: true)
-        case .activate: activateSelected()
+        case .previous:
+            moveBrowserSelection(previous: true, revealCandidates: compact)
+            browsersFocused = true
+        case .next:
+            moveBrowserSelection(previous: false, revealCandidates: compact)
+            browsersFocused = true
+        case .activate:
+            activateSelected()
         }
         return true
     }
@@ -449,6 +496,7 @@ private struct LinkPreviewBrowserChoice: View {
     let accessibilityLabel: String
     let action: () -> Void
     @State private var hovered = false
+    @Environment(\.colorSchemeContrast) private var contrast
     var body: some View {
         Button(action: action) {
             VStack(spacing: 4) {
@@ -462,10 +510,19 @@ private struct LinkPreviewBrowserChoice: View {
             }
             .frame(width: 42, height: 42)
             .background(selected || hovered ? SelectorPalette.selected : .clear, in: RoundedRectangle(cornerRadius: 7))
+            .overlay {
+                if selected {
+                    RoundedRectangle(cornerRadius: 7).stroke(
+                        contrast == .increased ? SelectorPalette.highContrastBorder : SelectorPalette.selectionBorder,
+                        lineWidth: contrast == .increased ? 1 : 0.75
+                    )
+                }
+            }
             .contentShape(RoundedRectangle(cornerRadius: 7))
         }
         .buttonStyle(.plain).onHover { hovered = $0 }
         .accessibilityLabel(accessibilityLabel)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -477,6 +534,7 @@ private struct LinkPreviewBrowserCandidateRow: View {
     let accessibilityLabel: String
     let action: () -> Void
     @State private var hovered = false
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         Button(action: action) {
@@ -505,6 +563,14 @@ private struct LinkPreviewBrowserCandidateRow: View {
             .padding(.horizontal, 8)
             .frame(maxWidth: .infinity, minHeight: LinkPreviewMetrics.candidateRowHeight, maxHeight: LinkPreviewMetrics.candidateRowHeight)
             .background(selected || hovered ? SelectorPalette.selected : .clear, in: RoundedRectangle(cornerRadius: 7))
+            .overlay {
+                if selected {
+                    RoundedRectangle(cornerRadius: 7).stroke(
+                        contrast == .increased ? SelectorPalette.highContrastBorder : SelectorPalette.selectionBorder,
+                        lineWidth: contrast == .increased ? 1 : 0.75
+                    )
+                }
+            }
             .contentShape(RoundedRectangle(cornerRadius: 7))
         }
         .buttonStyle(.plain)

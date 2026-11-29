@@ -107,7 +107,8 @@ import Testing
 @Test @MainActor func fiveStepNavigationSupportsBackAndDirectJumpAndPersistsPresentationStyle() async throws {
     let fixture = OnboardingFixture(
         handlerState: .inactive(http: true, https: false),
-        browsers: [onboardingBrowser]
+        browsers: [onboardingBrowser],
+        paywallEnabled: true
     )
     let model = fixture.model
 
@@ -115,8 +116,15 @@ import Testing
     await model.advanceFromWelcome()
     #expect(model.step == .presentationStyle)
 
+    // Free edition gates Link Preview until trial or Pro is unlocked
+    model.selectPresentationMode(.preview)
+    #expect(try fixture.settingsRepository.load().selectorPresentationMode == .compact)
+    #expect(model.selectedPresentationMode == .compact)
+
+    #expect(await fixture.environment.licenseManager.startSevenDayTrial())
     model.selectPresentationMode(.preview)
     #expect(try fixture.settingsRepository.load().selectorPresentationMode == .preview)
+    #expect(model.selectedPresentationMode == .preview)
 
     model.advanceFromPresentationStyle()
     #expect(model.step == .routingRules)
@@ -388,12 +396,16 @@ private struct OnboardingFixture {
         handlerState: DefaultHandlerState,
         browsers: [BrowserDescriptor],
         settings: AppSettings = .defaults,
+        licenseState: LicenseState = .free,
+        paywallEnabled: Bool = PrismLicenseTrust.isPaywallEnabled,
         failingDefaultSchemes: Set<String> = [],
         browserScanFails: Bool = false
     ) {
         settingsRepository = RecordingSettingsRepository(settings: settings)
         environment = makeEnvironment(
             unmatchedBehavior: settings.unmatchedBehavior,
+            licenseState: licenseState,
+            paywallEnabled: paywallEnabled,
             settingsRepository: settingsRepository
         )
         defaultHandlerClient = MutableDefaultHandlerClient(
@@ -453,6 +465,8 @@ private struct OnboardingFixture {
 @MainActor
 private func makeEnvironment(
     unmatchedBehavior: UnmatchedBehavior = .alwaysAsk,
+    licenseState: LicenseState = .free,
+    paywallEnabled: Bool = PrismLicenseTrust.isPaywallEnabled,
     settingsRepository: any SettingsRepository,
     persistenceWarnings: [PersistenceWarning] = []
 ) -> AppEnvironment {
@@ -460,6 +474,8 @@ private func makeEnvironment(
         route: .history,
         unmatchedBehavior: unmatchedBehavior,
         updateChecker: DisabledUpdateChecker(),
+        licenseManager: StaticLicenseManager(state: licenseState),
+        paywallEnabled: paywallEnabled,
         ruleRepository: InMemoryRuleRepository(),
         historyRepository: InMemoryHistoryRepository(),
         browserPreferenceRepository: InMemoryBrowserPreferenceRepository(),

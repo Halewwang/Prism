@@ -110,6 +110,11 @@ final class SourceAttributionProvider: SourceAttributing {
         var helperFallback: SourceApplication?
         while let pid = current, pid > 0, seen.insert(pid).inserted, seen.count <= 8 {
             if let candidate = runningApplications.sourceApplication(processIdentifier: pid) {
+                // Stop immediately if the sender is Prism itself so we never climb
+                // up to Prism's launcher (Terminal, Raycast, Xcode, etc.).
+                if isPrismBundleIdentifier(candidate.bundleIdentifier) {
+                    return nil
+                }
                 if let host = hostApplication(from: candidate) {
                     return host
                 }
@@ -167,11 +172,28 @@ final class SourceAttributionProvider: SourceAttributing {
     }
 
     private func usableNonPrismBundleIdentifier(_ value: String?) -> String? {
-        guard let bundleIdentifier = usableBundleIdentifier(value), bundleIdentifier != prismBundleIdentifier else {
+        guard let bundleIdentifier = usableBundleIdentifier(value),
+              !isPrismBundleIdentifier(bundleIdentifier)
+        else {
             return nil
         }
 
         return bundleIdentifier
+    }
+
+    private func isPrismBundleIdentifier(_ value: String?) -> Bool {
+        guard let bundleIdentifier = usableBundleIdentifier(value) else { return false }
+        if SourceBundleIdentity.matches(bundleIdentifier, prismBundleIdentifier) {
+            return true
+        }
+        let lower = bundleIdentifier.lowercased()
+        if lower == "com.prism" || lower.hasPrefix("com.prism.") {
+            return true
+        }
+        if let canonical = SourceBundleIdentity.canonical(bundleIdentifier)?.lowercased() {
+            return canonical == "com.prism" || canonical.hasPrefix("com.prism.")
+        }
+        return false
     }
 }
 

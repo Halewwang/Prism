@@ -41,10 +41,13 @@ final class AppEnvironment: RuntimeLinkPersistenceWarningPresenting {
     private(set) var route: AppRoute
     private(set) var pendingSelectorRulePrefill: SelectorRulePrefill?
     private(set) var pendingBrowserManagement = false
+    private(set) var pendingLicenseActivation = false
     private(set) var unmatchedBehavior: UnmatchedBehavior
     private(set) var settings: AppSettings
     private(set) var startupPhase: AppStartupPhase
     let updateChecker: any UpdateChecking
+    let licenseManager: any LicenseManaging
+    let paywallEnabled: Bool
     let ruleRepository: any RuleRepository
     let historyRepository: any HistoryRepository
     let historyService: HistoryService
@@ -66,6 +69,8 @@ final class AppEnvironment: RuntimeLinkPersistenceWarningPresenting {
         route: AppRoute,
         unmatchedBehavior: UnmatchedBehavior,
         updateChecker: any UpdateChecking,
+        licenseManager: (any LicenseManaging)? = nil,
+        paywallEnabled: Bool = PrismLicenseTrust.isPaywallEnabled,
         ruleRepository: any RuleRepository,
         historyRepository: any HistoryRepository,
         historyService: HistoryService? = nil,
@@ -81,6 +86,8 @@ final class AppEnvironment: RuntimeLinkPersistenceWarningPresenting {
         settings = initialSettings
         startupPhase = .loading
         self.updateChecker = updateChecker
+        self.licenseManager = licenseManager ?? StaticLicenseManager(state: .free)
+        self.paywallEnabled = paywallEnabled
         self.ruleRepository = ruleRepository
         self.historyRepository = historyRepository
         self.historyService = historyService ?? HistoryService(repository: historyRepository)
@@ -139,6 +146,7 @@ final class AppEnvironment: RuntimeLinkPersistenceWarningPresenting {
             defaults.historyRetentionDays = current.historyRetentionDays
             current = defaults
         }) else { return false }
+        AppLanguage.system.applySystemLanguagePreference()
         if updateChecker.canCheckForUpdates {
             updateChecker.automaticallyChecksForUpdates = true
         }
@@ -153,8 +161,10 @@ final class AppEnvironment: RuntimeLinkPersistenceWarningPresenting {
         let settingsResult = loadSettingsForRestoration()
 
         do {
+            // Preserve pending terminal history when settings could not be loaded so
+            // it can be reconciled once durable storage becomes available again.
             try await queue.restore(
-                discardTerminalHistory: !settingsResult.isAvailable || !settingsResult.settings.historyEnabled
+                discardTerminalHistory: settingsResult.isAvailable && !settingsResult.settings.historyEnabled
             )
         } catch {
             addWarning(.recoveryStoreUnavailable, origin: .startupRestoration)
@@ -174,9 +184,11 @@ final class AppEnvironment: RuntimeLinkPersistenceWarningPresenting {
             settings: settingsResult.isAvailable ? settingsResult.settings : nil
         )
         resolveStartupRestorationWarning()
-        startupPhase = settingsResult.isAvailable && settingsResult.settings.onboardingCompleted
-            ? .shell
-            : .onboarding
+        if !settingsResult.isAvailable {
+            startupPhase = .recovery
+        } else {
+            startupPhase = settingsResult.settings.onboardingCompleted ? .shell : .onboarding
+        }
         return true
     }
 
@@ -244,6 +256,52 @@ final class AppEnvironment: RuntimeLinkPersistenceWarningPresenting {
     func consumeBrowserManagement() -> Bool {
         defer { pendingBrowserManagement = false }
         return pendingBrowserManagement
+    }
+
+    func stageLicenseActivation() {
+        guard paywallEnabled else { return }
+        pendingLicenseActivation = true
+        route = .settings
+    }
+
+    func consumeLicenseActivation() -> Bool {
+        defer { pendingLicenseActivation = false }
+        return paywallEnabled && pendingLicenseActivation
+    }
+
+    var licenseState: LicenseState {
+        licenseManager.state
+    }
+
+    func isFeatureUnlocked(_ feature: ProFeature) -> Bool {
+        EntitlementPolicy.isFeatureUnlocked(
+            feature,
+            state: licenseManager.state,
+            grantedFeatures: licenseManager.grantedFeatures,
+            paywallEnabled: paywallEnabled
+        )
+    }
+
+    var isLinkPreviewUnlocked: Bool {
+        isFeatureUnlocked(.linkPreviewWindowMode)
+    }
+
+    var effectiveSelectorPresentationMode: SelectorPresentationMode {
+        EntitlementPolicy.effectiveSelectorPresentationMode(
+            stored: settings.selectorPresentationMode,
+            state: licenseManager.state,
+            grantedFeatures: licenseManager.grantedFeatures,
+            paywallEnabled: paywallEnabled
+        )
+    }
+
+    var hasLockedLegacyPreviewPreference: Bool {
+        EntitlementPolicy.hasLockedLegacyPreviewPreference(
+            stored: settings.selectorPresentationMode,
+            state: licenseManager.state,
+            grantedFeatures: licenseManager.grantedFeatures,
+            paywallEnabled: paywallEnabled
+        )
     }
 
     func present(_ warning: PersistenceWarning) {

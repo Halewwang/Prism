@@ -1,0 +1,28 @@
+name = "prism-license-server"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "prism-licenses"
+database_id = "040d16a7-6aa4-40fa-9d6b-052726450497"
+migrations_dir = "migrations"
+
+[[ratelimits]]
+name = "TRIAL_RATE_LIMITER"
+namespace_id = "1001"
+simple = { limit = 5, period = 60 }
+
+[[ratelimits]]
+name = "LICENSE_RATE_LIMITER"
+namespace_id = "1002"
+simple = { limit = 20, period = 60 }
+
+[[ratelimits]]
+name = "ADMIN_RATE_LIMITER"
+namespace_id = "1003"
+simple = { limit = 10, period = 60 }
+
+[vars]
+DEFAULT_MAX_DEVICES = "2"
+TRIAL_DAYS = "7"

@@ -6,9 +6,13 @@ import SwiftUI
 enum DockIconVisibilityPolicy {
     static func activationPolicy(
         hideDockIcon: Bool,
-        hasOpenStandardWindow: Bool
+        hasOpenStandardWindow: Bool,
+        showMenuBarItem: Bool = true,
+        isAppHidden: Bool = false
     ) -> NSApplication.ActivationPolicy {
-        (hideDockIcon && !hasOpenStandardWindow) ? .accessory : .regular
+        // Never switch to .accessory when the menu bar icon is hidden or while
+        // the app is hidden via Cmd+H with open windows temporarily invisible.
+        (hideDockIcon && showMenuBarItem && !hasOpenStandardWindow && !isAppHidden) ? .accessory : .regular
     }
 
     @MainActor
@@ -44,6 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var launchTask: Task<Void, Never>?
     private var statusItemController: StatusItemController?
     private var mainWindow: NSWindow?
+    private var isMainWindowOpen = false
     private var windowLifecycleObservers: [NSObjectProtocol] = []
 
     var retainedStatusItemController: StatusItemController? {
@@ -156,11 +161,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !debugUITestMode.isUITesting else { return }
 #endif
         let senderPID = AppleEventSenderReader.copySenderPID(from: event)
+        let urls = GetURLEvent.urls(in: event)
         // The registered handler owns this event; AppKit does not also deliver it
         // to application(_:open:). Each event is a separate click, even for one URL.
-        for url in GetURLEvent.urls(in: event) where BootstrapLinkBuffer.accepts(url) {
+        for url in urls where BootstrapLinkBuffer.accepts(url) {
             composition.linkIntakeService.capture(url: url, senderPID: senderPID)
         }
+        composition.windowCoordinator.enqueueLocalDocuments(urls)
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -269,6 +276,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return .terminateNow
         }
         let intake = composition.linkIntakeService
+        let startupTask = launchTask
         var didReply = false
         let replyOnce: @MainActor () -> Void = {
             guard !didReply else { return }
@@ -280,6 +288,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             replyOnce()
         }
         Task { @MainActor in
+            if let startupTask {
+                await startupTask.value
+            }
             await intake.waitForPersistence()
             timeoutTask.cancel()
             replyOnce()
@@ -288,18 +299,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        removeWindowLifecycleObservers()
+        composition.activationTracker.stop()
+    }
+
+    isolated deinit {
+        removeWindowLifecycleObservers()
+    }
+
+    private func removeWindowLifecycleObservers() {
         for observer in windowLifecycleObservers {
             NotificationCenter.default.removeObserver(observer)
         }
         windowLifecycleObservers.removeAll()
-        composition.activationTracker.stop()
     }
 
     func applicationShouldHandleReopen(
         _ sender: NSApplication,
         hasVisibleWindows flag: Bool
     ) -> Bool {
-        guard !flag else { return true }
+        let hasStandardWindow = DockIconVisibilityPolicy.hasOpenStandardWindow(in: sender.windows)
+        let hasOnlyFloatingPanels = flag && !hasStandardWindow && sender.windows.contains {
+            $0 is NSPanel && $0.isVisible
+        }
+        guard !flag || hasOnlyFloatingPanels else { return true }
         composition.mainWindowOpening.open(route: environment.route)
         return true
     }
@@ -375,11 +398,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             center.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { [weak self] notification in
                 let closingWindow = notification.object as? NSWindow
                 MainActor.assumeIsolated {
+                    if let self, let closingWindow, closingWindow === self.mainWindow {
+                        self.isMainWindowOpen = false
+                    }
                     self?.synchronizeDockIconVisibility(excluding: closingWindow)
                 }
             }
         )
-        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didBecomeMainNotification] {
+        for name in [
+            NSWindow.didBecomeKeyNotification,
+            NSWindow.didBecomeMainNotification,
+            NSApplication.didUnhideNotification,
+        ] {
             windowLifecycleObservers.append(
                 center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated {
@@ -393,6 +423,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func observeDockIconSetting() {
         withObservationTracking {
             _ = environment.settings.hideDockIcon
+            _ = environment.settings.showMenuBarItem
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -409,19 +440,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 #if DEBUG
         guard !debugUITestMode.isUITesting else { return }
 #endif
+        let hiddenWithOpenMainWindow = NSApp.isHidden && isMainWindowOpen && closingWindow !== mainWindow
         let hasOpenWindow = assumingOpenWindow
             || DockIconVisibilityPolicy.hasOpenStandardWindow(in: NSApp.windows, excluding: closingWindow)
         let targetPolicy = DockIconVisibilityPolicy.activationPolicy(
             hideDockIcon: environment.settings.hideDockIcon,
-            hasOpenStandardWindow: hasOpenWindow
+            hasOpenStandardWindow: hasOpenWindow,
+            showMenuBarItem: environment.settings.showMenuBarItem,
+            isAppHidden: hiddenWithOpenMainWindow
         )
         applyActivationPolicy(targetPolicy)
     }
 
     func showMainWindow() {
+        isMainWindowOpen = true
         synchronizeDockIconVisibility(assumingOpenWindow: true)
         // Explicit workspace opens request focus; macOS controls whether activation is granted.
         if let mainWindow {
+            let intersectsAnyScreen = NSScreen.screens.contains { $0.visibleFrame.intersects(mainWindow.frame) }
+            if !intersectsAnyScreen {
+                PrismAboutWindowController.centerOnActiveScreen(mainWindow)
+            }
             activateApplication()
             WindowPresentationAnimation.show(mainWindow) {
                 mainWindow.makeKeyAndOrderFront(nil)

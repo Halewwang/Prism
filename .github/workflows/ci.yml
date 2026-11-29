@@ -1,0 +1,121 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  swift-native:
+    name: Native macOS & Scripts
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test PrismCore (SwiftPM)
+        working-directory: native
+        run: swift test
+
+      - name: Install XcodeGen and generate project
+        working-directory: native
+        run: |
+          brew install xcodegen
+          xcodegen generate --spec project.yml
+
+      - name: Build and test PrismNative-Unit
+        working-directory: native
+        run: |
+          xcodebuild \
+            -project PrismNative.xcodeproj \
+            -scheme PrismNative-Unit \
+            -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO \
+            test
+
+      - name: Build PrismNative-PublicTest (Release)
+        working-directory: native
+        run: |
+          xcodebuild \
+            -project PrismNative.xcodeproj \
+            -scheme PrismNative-PublicTest \
+            -configuration Release \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Verify localization key parity (EN / zh-Hans)
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          def load_keys(path: Path) -> list[str]:
+              text = path.read_text(encoding="utf-8")
+              return re.findall(r'^"([^"]+)"\s*=', text, re.MULTILINE)
+
+          en_path = Path("native/PrismNative/Resources/en.lproj/Localizable.strings")
+          zh_path = Path("native/PrismNative/Resources/zh-Hans.lproj/Localizable.strings")
+          en_keys = load_keys(en_path)
+          zh_keys = load_keys(zh_path)
+
+          en_dups = sorted({k for k in en_keys if en_keys.count(k) > 1})
+          zh_dups = sorted({k for k in zh_keys if zh_keys.count(k) > 1})
+          missing_in_zh = sorted(set(en_keys) - set(zh_keys))
+          missing_in_en = sorted(set(zh_keys) - set(en_keys))
+
+          if en_dups or zh_dups or missing_in_zh or missing_in_en:
+              raise SystemExit(
+                  f"Localization mismatch: en_dups={en_dups}, zh_dups={zh_dups}, "
+                  f"missing_in_zh={missing_in_zh}, missing_in_en={missing_in_en}"
+              )
+          print(f"Localization parity OK: {len(en_keys)} keys in EN and zh-Hans")
+          PY
+
+      - name: Lint shell scripts and run Python script tests
+        run: |
+          for script in native/scripts/*.sh; do
+            zsh -n "$script"
+          done
+          python3 -m py_compile native/scripts/verify-dmg-layout.py
+          python3 -m unittest discover -s native/scripts -p 'test_*.py' -v
+
+  license-server:
+    name: License Server
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: license-server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: license-server/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm test
+
+  website:
+    name: Website
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build

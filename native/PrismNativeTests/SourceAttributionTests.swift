@@ -53,9 +53,7 @@ import Testing
         transactionID: AETransactionID(kAnyTransactionID)
     )
     event.setParam(NSAppleEventDescriptor(string: "https://example.com/a"), forKeyword: keyDirectObject)
-    var pid = Int32(88).bigEndian
-    let pidData = Data(bytes: &pid, count: MemoryLayout<Int32>.size)
-    let pidDescriptor = try #require(NSAppleEventDescriptor(descriptorType: DescType(typeKernelProcessID), data: pidData))
+    let pidDescriptor = NSAppleEventDescriptor(processIdentifier: 4_242)
 
     #expect(GetURLEvent.urls(in: event) == [URL(string: "https://example.com/a")!])
     #expect(
@@ -63,7 +61,15 @@ import Testing
             descriptorType: pidDescriptor.descriptorType,
             int32Value: pidDescriptor.int32Value,
             data: pidDescriptor.data
-        ) == .signedInteger(88)
+        ) == .signedInteger(4_242)
+    )
+    let pid256 = NSAppleEventDescriptor(processIdentifier: 256)
+    #expect(
+        AppleEventSenderPIDDecoder.attribute(
+            descriptorType: pid256.descriptorType,
+            int32Value: pid256.int32Value,
+            data: pid256.data
+        ) == .signedInteger(256)
     )
 }
 
@@ -202,13 +208,19 @@ import Testing
     let resolver = SourceAttributionProvider(
         runningApplications: StubRunningApplications(applications: [
             1: SourceApplication(bundleIdentifier: "com.prism.app", displayName: "Prism", confidence: .unknown),
-            2: SourceApplication(bundleIdentifier: "", displayName: "Bundleless", confidence: .unknown)
+            2: SourceApplication(bundleIdentifier: "", displayName: "Bundleless", confidence: .unknown),
+            3: SourceApplication(bundleIdentifier: "com.apple.Terminal", displayName: "Terminal", confidence: .unknown),
+            4: SourceApplication(bundleIdentifier: "5ZSL2CJU2T.com.prism.app", displayName: "Prism", confidence: .unknown),
+            5: SourceApplication(bundleIdentifier: "com.prism.app.helper", displayName: "Prism Helper", confidence: .unknown)
         ]),
+        processAncestry: StubProcessAncestry(parents: [1: 3, 4: 3, 5: 3]),
         prismBundleIdentifier: "com.prism.app"
     )
 
     #expect(resolver.resolve(senderPID: 1, lastActivated: nil) == .unknown)
     #expect(resolver.resolve(senderPID: 2, lastActivated: nil) == .unknown)
+    #expect(resolver.resolve(senderPID: 4, lastActivated: nil) == .unknown)
+    #expect(resolver.resolve(senderPID: 5, lastActivated: nil) == .unknown)
 }
 
 @Test @MainActor func backgroundSendersResolveAndTerminatedApplicationsDoNot() {

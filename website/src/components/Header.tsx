@@ -1,4 +1,5 @@
 import { ArrowUpRight } from 'lucide-react';
+import { pricing } from '../pricing';
 import { release } from '../release';
 
 export const Header = () => (
@@ -11,6 +12,7 @@ export const Header = () => (
       <nav className="main-nav" aria-label="Main navigation">
         <a href="#features">Features</a>
         <a href="#browser-picker">Preview &amp; pick</a>
+        {pricing.enabled ? <a href="#pricing">Pro</a> : null}
         <a href={release.repositoryUrl}>GitHub ↗</a>
       </nav>
       <a className="header-download" href={release.downloadUrl}>

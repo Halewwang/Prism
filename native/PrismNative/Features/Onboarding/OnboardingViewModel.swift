@@ -29,7 +29,23 @@ final class OnboardingViewModel {
     private(set) var completionSaveIsPending = false
 
     var selectedPresentationMode: SelectorPresentationMode {
-        environment.settings.selectorPresentationMode
+        environment.effectiveSelectorPresentationMode
+    }
+
+    var isLinkPreviewUnlocked: Bool {
+        environment.isLinkPreviewUnlocked
+    }
+
+    var isPaywallEnabled: Bool {
+        environment.paywallEnabled
+    }
+
+    var licenseState: LicenseState {
+        environment.licenseState
+    }
+
+    var licenseManager: any LicenseManaging {
+        environment.licenseManager
     }
 
     var currentLanguage: AppLanguage {
@@ -143,6 +159,9 @@ final class OnboardingViewModel {
     // MARK: - Configuration Actions
 
     func selectPresentationMode(_ mode: SelectorPresentationMode) {
+        if mode == .preview, !environment.isLinkPreviewUnlocked {
+            return
+        }
         guard environment.settings.selectorPresentationMode != mode else { return }
         guard environment.mutateSettings({ $0.selectorPresentationMode = mode }) else {
             alert = .settingsNotSaved

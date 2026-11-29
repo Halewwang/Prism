@@ -9,13 +9,15 @@ struct GitHubPublishedInstaller: Equatable, Sendable {
     var manifestURL: URL? = nil
     var signatureURL: URL? = nil
     var fileByteCount: Int64? = nil
+    var tagName: String? = nil
 
     // GitHub's /releases/latest excludes the native public-test prereleases.
     static let releasesAPIURL = URL(string: "https://api.github.com/repos/Halewwang/Prism/releases?per_page=100")!
     static let releasesURL = URL(string: "https://github.com/Halewwang/Prism/releases")!
 
     var releasePageURL: URL {
-        URL(string: "https://github.com/Halewwang/Prism/releases/tag/v\(version)") ?? Self.releasesURL
+        let tag = tagName ?? "v\(version)"
+        return URL(string: "https://github.com/Halewwang/Prism/releases/tag/\(tag)") ?? Self.releasesURL
     }
 
     var formattedFileSize: String? {
@@ -42,15 +44,39 @@ struct GitHubPublishedInstaller: Equatable, Sendable {
 }
 
 enum GitHubPublishedInstallerLookup {
+    private static let maximumAPIResponseBytes = 2 * 1024 * 1024
+
     static func load(
         from releasesURL: URL = GitHubPublishedInstaller.releasesAPIURL,
-        session: URLSession = .shared
+        session: URLSession? = nil
     ) async throws -> GitHubPublishedInstaller {
+        let ephemeralSession: URLSession?
+        let activeSession: URLSession
+        if let session {
+            ephemeralSession = nil
+            activeSession = session
+        } else {
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.timeoutIntervalForRequest = 30
+            configuration.timeoutIntervalForResource = 60
+            let pinned = URLSession(
+                configuration: configuration,
+                delegate: GitHubAPIRedirectDelegate(),
+                delegateQueue: nil
+            )
+            ephemeralSession = pinned
+            activeSession = pinned
+        }
+        defer { ephemeralSession?.invalidateAndCancel() }
+
         var request = URLRequest(url: releasesURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("Prism", forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+        let (data, response) = try await activeSession.data(for: request)
+        guard let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode),
+              data.count <= maximumAPIResponseBytes
+        else {
             throw GitHubPublishedInstallerError.unavailable
         }
         return try decode(data)
@@ -93,7 +119,8 @@ enum GitHubPublishedInstallerLookup {
                 isPrerelease: isPrerelease,
                 manifestURL: trustedAssetURL("update-manifest.json", release: release),
                 signatureURL: trustedAssetURL("update-manifest.sig", release: release),
-                fileByteCount: asset.size
+                fileByteCount: asset.size,
+                tagName: release.tag_name
             )
         }
         guard let newest = installers.max(by: { GitHubPublishedInstaller.isNewer($1.version, than: $0.version) == true }) else {
@@ -106,12 +133,29 @@ enum GitHubPublishedInstallerLookup {
         let assets = release.assets.filter { $0.name == name }
         guard assets.count == 1, let asset = assets.first,
               let url = URL(string: asset.browser_download_url),
-              url.scheme == "https", url.host == "github.com",
+              url.scheme?.lowercased() == "https", url.host?.lowercased() == "github.com",
               url.user == nil, url.password == nil, url.port == nil,
               url.query == nil, url.fragment == nil,
               url.path == "/Halewwang/Prism/releases/download/\(release.tag_name)/\(name)"
         else { return nil }
         return url
+    }
+
+    private final class GitHubAPIRedirectDelegate: NSObject, URLSessionTaskDelegate, Sendable {
+        func urlSession(
+            _ session: URLSession,
+            task: URLSessionTask,
+            willPerformHTTPRedirection response: HTTPURLResponse,
+            newRequest request: URLRequest,
+            completionHandler: @escaping @Sendable (URLRequest?) -> Void
+        ) {
+            let allowed = request.url?.scheme?.lowercased() == "https"
+                && request.url?.host?.lowercased() == "api.github.com"
+                && request.url?.user == nil
+                && request.url?.password == nil
+                && request.url?.port == nil
+            completionHandler(allowed ? request : nil)
+        }
     }
 
     private struct Release: Decodable {

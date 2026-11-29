@@ -21,6 +21,11 @@ struct UpdateArchiveVerification {
         try regularFile(signatureURL, maximumBytes: 1024)
         let data = try Data(contentsOf: manifestURL)
         let signatureData = try Data(contentsOf: signatureURL)
+        #if PRISM_PUBLIC_TEST || DEBUG
+        let allowedFileNames = ["Prism-\(expectedVersion)-universal-test.dmg", "Prism-\(expectedVersion).dmg"]
+        #else
+        let allowedFileNames = ["Prism-\(expectedVersion).dmg"]
+        #endif
         guard let signatureText = String(data: signatureData, encoding: .utf8),
               let signature = Data(base64Encoded: signatureText.trimmingCharacters(in: .whitespacesAndNewlines)),
               signature.count == 64,
@@ -31,7 +36,7 @@ struct UpdateArchiveVerification {
               let manifest = try? JSONDecoder().decode(InstallerSignedManifest.self, from: data),
               manifest.version == expectedVersion,
               manifest.bundleIdentifier == PrismUpdateTrust.bundleIdentifier,
-              ["Prism-\(expectedVersion)-universal-test.dmg", "Prism-\(expectedVersion).dmg"].contains(manifest.fileName),
+              allowedFileNames.contains(manifest.fileName),
               archiveURL.path == workspace.appendingPathComponent(manifest.fileName).path,
               manifest.size > 0, manifest.size <= PrismUpdateTrust.maximumInstallerBytes,
               manifest.sha256.count == 64, manifest.sha256.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { throw UpdateInstallationError.invalidApplication }

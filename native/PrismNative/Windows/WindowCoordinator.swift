@@ -34,11 +34,16 @@ final class WindowCoordinator: LinkSelectionPresenting {
         init?(url: URL) {
             let host = url.host(percentEncoded: false)?.lowercased() ?? ""
             guard url.isFileURL, host.isEmpty || host == "localhost",
-                  ["html", "htm"].contains(url.pathExtension.lowercased()),
-                  !url.hasDirectoryPath,
-                  (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) != true
+                  !url.hasDirectoryPath
             else { return nil }
-            self.url = url
+            let resolved = url.resolvingSymlinksInPath().standardizedFileURL
+            guard ["html", "htm"].contains(resolved.pathExtension.lowercased()),
+                  !resolved.hasDirectoryPath,
+                  let values = try? resolved.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey]),
+                  values.isRegularFile == true,
+                  values.isDirectory != true
+            else { return nil }
+            self.url = resolved
         }
     }
 
@@ -133,6 +138,10 @@ final class WindowCoordinator: LinkSelectionPresenting {
         } else {
             presentNextLocalDocument()
         }
+    }
+
+    func isPresenting(requestID: UUID) -> Bool {
+        activeRequestID == requestID
     }
 
     func enqueueLocalDocuments(_ urls: [URL]) {

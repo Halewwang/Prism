@@ -43,6 +43,8 @@ import Darwin
             _ = try InstallerSystem.run("/usr/bin/hdiutil", ["attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", mount.path, archive.path])
             var plan = originalPlan
             plan.applicationURL = mount.appendingPathComponent("Prism.app")
+            // Validate bundle symlink containment before reading Info.plist from the mounted DMG.
+            try InstallerSystem.validateContainedLinks(in: plan.applicationURL)
             let plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: plan.applicationURL.appendingPathComponent("Contents/Info.plist")), format: nil) as? [String: Any]
             guard plist?["LSMinimumSystemVersion"] as? String == manifest.minimumSystemVersion else { throw UpdateInstallationError.invalidApplication }
             let receipt = await UpdateInstallerEngine(operations: operations).run(plan)
@@ -51,7 +53,11 @@ import Darwin
             if receipt.status == .installed {
                 // Free bulky downloaded archive and extracted app while preserving controlURL/receipt.json.
                 try? FileManager.default.removeItem(at: archive)
-                try? FileManager.default.removeItem(at: originalPlan.applicationURL)
+                let expectedExtractedApp = originalPlan.workspaceURL.appendingPathComponent("Prism.app").standardizedFileURL
+                if originalPlan.applicationURL.standardizedFileURL == expectedExtractedApp,
+                   (try? originalPlan.applicationURL.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) != true {
+                    try? FileManager.default.removeItem(at: originalPlan.applicationURL)
+                }
             }
             return receipt.status == .installed
         } catch {
@@ -87,6 +93,44 @@ struct SystemInstallerOperations: UpdateInstallerOperations {
         _ = try InstallerSystem.run("/usr/bin/xattr", ["-w", "com.apple.quarantine", quarantine, to.path])
     }
     func moveItem(from: URL, to: URL) throws { try FileManager.default.moveItem(at: from, to: to) }
+    func swapApplication(stageURL: URL, targetURL: URL, backupURL: URL, onBackupCreated: () -> Void) throws {
+        // Atomic single-syscall exchange ensures Prism.app never disappears mid-swap.
+        guard renamex_np(stageURL.path, targetURL.path, UInt32(RENAME_SWAP)) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        do {
+            // stageURL now holds the previous Prism.app; move it to backupURL.
+            try FileManager.default.moveItem(at: stageURL, to: backupURL)
+            onBackupCreated()
+        } catch {
+            _ = renamex_np(stageURL.path, targetURL.path, UInt32(RENAME_SWAP))
+            throw error
+        }
+    }
+    func restoreBackup(backupURL: URL, targetURL: URL, replacementMade: Bool) throws {
+        if replacementMade {
+            guard renamex_np(backupURL.path, targetURL.path, UInt32(RENAME_SWAP)) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            try? FileManager.default.removeItem(at: backupURL)
+        } else {
+            try FileManager.default.moveItem(at: backupURL, to: targetURL)
+        }
+    }
+    @MainActor private func terminateAndWait(_ application: NSRunningApplication) async {
+        guard !application.isTerminated else { return }
+        _ = application.terminate()
+        let politeDeadline = Date().addingTimeInterval(5)
+        while !application.isTerminated, Date() < politeDeadline {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        guard !application.isTerminated else { return }
+        _ = application.forceTerminate()
+        let forceDeadline = Date().addingTimeInterval(2)
+        while !application.isTerminated, Date() < forceDeadline {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
     @MainActor func launch(_ url: URL) async throws {
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
@@ -96,9 +140,7 @@ struct SystemInstallerOperations: UpdateInstallerOperations {
         let deadline = Date().addingTimeInterval(30)
         while !application.isFinishedLaunching {
             guard !application.isTerminated, Date() < deadline else {
-                if !application.isTerminated {
-                    application.terminate()
-                }
+                await terminateAndWait(application)
                 throw UpdateInstallationError.helperFailed(
                     String(localized: "update.helper.launchTimedOut", defaultValue: "The new version did not finish launching. Restoring the previous application.")
                 )
@@ -116,9 +158,7 @@ struct SystemInstallerOperations: UpdateInstallerOperations {
         do {
             try InstallerLaunchValidation.validateRunningApplication(pid: application.processIdentifier, targetURL: url, expectedVersion: InstallerSystem.version(url))
         } catch {
-            if !application.isTerminated {
-                application.terminate()
-            }
+            await terminateAndWait(application)
             throw error
         }
         guard !application.isTerminated else { throw UpdateInstallationError.invalidApplication }

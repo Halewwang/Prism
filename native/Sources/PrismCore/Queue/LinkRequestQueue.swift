@@ -388,7 +388,7 @@ public actor LinkRequestQueue {
         mutationWaiters.removeFirst().resume()
     }
 
-    private static func validateSnapshot(in snapshot: PendingRequestSnapshot) throws {
+    public static func validateSnapshot(in snapshot: PendingRequestSnapshot) throws {
         let ids = snapshot.pendingRequests.map(\.id) + snapshot.terminalRecords.map(\.requestID)
         var seen: Set<UUID> = []
         seen.reserveCapacity(ids.count)

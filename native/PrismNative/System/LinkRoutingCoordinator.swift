@@ -14,6 +14,11 @@ enum SelectorPresentationContext: Equatable, Sendable {
 protocol LinkSelectionPresenting: AnyObject {
     func present(_ request: LinkRequest, context: SelectorPresentationContext)
     func dismiss(requestID: UUID)
+    func isPresenting(requestID: UUID) -> Bool
+}
+
+extension LinkSelectionPresenting {
+    func isPresenting(requestID _: UUID) -> Bool { false }
 }
 
 enum LinkRoutingPassDisposition: Sendable {
@@ -138,6 +143,10 @@ final class SelectorPresentationRelay: LinkSelectionPresenting {
         activeContext = nil
         target?.dismiss(requestID: requestID)
     }
+
+    func isPresenting(requestID: UUID) -> Bool {
+        activeRequest?.id == requestID
+    }
 }
 
 @MainActor
@@ -166,6 +175,20 @@ final class LinkRoutingCoordinator: LinkRoutingCoordinating {
         let failedHistory: HistoryEntry?
     }
 
+    private struct RecentAutomaticHandoff {
+        let urlKey: String
+        let browserID: BrowserID
+        let browserBundleID: String
+        let timestamp: Date
+    }
+
+    private enum BounceLoopPolicy {
+        static let selfBounceWindow: TimeInterval = 5.0
+        static let unattributedBurstWindow: TimeInterval = 3.0
+        static let unattributedBurstThreshold = 4
+        static let maxTrackedHandoffs = 32
+    }
+
     private let queue: LinkRequestQueue
     private let ruleRepository: any RuleRepository
     private let historyRepository: any HistoryRepository
@@ -192,6 +215,7 @@ final class LinkRoutingCoordinator: LinkRoutingCoordinating {
     private var historyMaintenanceActionInFlight = false
     private var isProcessing = false
     private var historyMaintenanceContinuations: [UUID: AsyncStream<Void>.Continuation] = [:]
+    private var recentAutomaticHandoffs: [RecentAutomaticHandoff] = []
 
     var hasInFlightOperations: Bool {
         isProcessing || historyMaintenanceActionInFlight
@@ -269,6 +293,10 @@ final class LinkRoutingCoordinator: LinkRoutingCoordinating {
             return .paused
         }
 
+        if request.state == .presenting, presenter.isPresenting(requestID: request.id) {
+            return .paused
+        }
+
         let browsers: [BrowserDescriptor]
         do {
             browsers = try await browserCatalog.scan().filter { $0.availability == .available }
@@ -308,6 +336,10 @@ final class LinkRoutingCoordinator: LinkRoutingCoordinating {
                 await present(request, as: .normal)
                 return .paused
             }
+            if isBounceLoop(request: request, browser: browser) {
+                await present(request, as: .normal)
+                return .paused
+            }
             let completed = await attempt(
                 request: request,
                 browser: browser,
@@ -329,9 +361,20 @@ final class LinkRoutingCoordinator: LinkRoutingCoordinating {
         guard !isProcessing,
               !historyMaintenanceActionInFlight,
               activeUserActionRequestIDs.isEmpty,
-              attemptingRequestIDs.isEmpty,
-              let request = await request(withID: requestID)
+              attemptingRequestIDs.isEmpty
         else {
+            await report(.storageUnavailable, requestID: requestID)
+            return false
+        }
+
+        isProcessing = true
+        publishHistoryMaintenanceAvailability()
+        defer {
+            isProcessing = false
+            publishHistoryMaintenanceAvailability()
+        }
+
+        guard let request = await request(withID: requestID) else {
             await report(.storageUnavailable, requestID: requestID)
             return false
         }
@@ -529,7 +572,7 @@ final class LinkRoutingCoordinator: LinkRoutingCoordinating {
         else {
             return false
         }
-        for entry in entries where await historyRequestIsOwned(entry.requestID) {
+        if await hasAnyOwnedHistoryRequest() {
             return false
         }
         return true
@@ -539,7 +582,7 @@ final class LinkRoutingCoordinator: LinkRoutingCoordinating {
     func clearHistoryEntries(_ entries: [HistoryEntry]) async -> HistoryMaintenanceResult {
         guard !entries.isEmpty, beginHistoryMaintenanceAction() else { return .unavailable }
         defer { endHistoryMaintenanceAction() }
-        for entry in entries where await historyRequestIsOwned(entry.requestID) {
+        guard !(await hasAnyOwnedHistoryRequest()) else {
             return .unavailable
         }
         do {
@@ -738,14 +781,6 @@ final class LinkRoutingCoordinator: LinkRoutingCoordinating {
         guard attemptingRequestIDs.insert(request.id).inserted else { return false }
         defer { attemptingRequestIDs.remove(request.id) }
 
-        let startedHistory = settings.values.historyEnabled
-            ? makeStartedHistory(for: request, browser: browser, method: method, ruleID: ruleID)
-            : nil
-        if let startedHistory {
-            historyByRequestID[request.id] = startedHistory
-            await upsertHistoryBestEffort(startedHistory, settings: settings.values)
-        }
-
         do {
             try await queue.markLaunching(request.id, browserID: browser.id, handoffURL: request.handoffURL)
             storageBlockedRequests[request.id] = nil
@@ -755,6 +790,14 @@ final class LinkRoutingCoordinator: LinkRoutingCoordinating {
             warningPresenter.present(.recoveryStoreUnavailable)
             await report(.storageUnavailable, requestID: request.id)
             return false
+        }
+
+        let startedHistory = settings.values.historyEnabled
+            ? makeStartedHistory(for: request, browser: browser, method: method, ruleID: ruleID)
+            : nil
+        if let startedHistory {
+            historyByRequestID[request.id] = startedHistory
+            await upsertHistoryBestEffort(startedHistory, settings: settings.values)
         }
 
         let context = AttemptContext(
@@ -777,6 +820,9 @@ final class LinkRoutingCoordinator: LinkRoutingCoordinating {
         }
 
         await browserCatalog.recordBrowserUse(browser.id)
+        if method != .manual {
+            recordAutomaticHandoff(request: request, browser: browser)
+        }
         let successfulHistory = makeSuccessfulHistory(from: startedHistory, context: context)
         do {
             try await queue.markCompleted(
@@ -941,6 +987,57 @@ final class LinkRoutingCoordinator: LinkRoutingCoordinating {
             return true
         }
         return await request(withID: requestID) != nil
+    }
+
+    private func hasAnyOwnedHistoryRequest() async -> Bool {
+        if !attemptingRequestIDs.isEmpty
+            || !uncertainAttempts.isEmpty
+            || !failedHandoffPersistence.isEmpty
+            || !storageBlockedRequests.isEmpty {
+            return true
+        }
+        return !(await queue.snapshot().isEmpty)
+    }
+
+    private func isBounceLoop(request: LinkRequest, browser: BrowserDescriptor, now: Date = Date()) -> Bool {
+        let cutoff = now.addingTimeInterval(-BounceLoopPolicy.selfBounceWindow)
+        recentAutomaticHandoffs.removeAll { $0.timestamp < cutoff }
+        let key = bounceLoopKey(for: request.launchURL)
+        let matching = recentAutomaticHandoffs.filter {
+            $0.urlKey == key && $0.browserID == browser.id
+        }
+        guard !matching.isEmpty else { return false }
+        if let sourceBundleID = request.source.bundleIdentifier,
+           SourceBundleIdentity.matches(sourceBundleID, browser.bundleIdentifier) {
+            return true
+        }
+        let burstCutoff = now.addingTimeInterval(-BounceLoopPolicy.unattributedBurstWindow)
+        let recentBurstCount = matching.filter { $0.timestamp >= burstCutoff }.count
+        return recentBurstCount >= BounceLoopPolicy.unattributedBurstThreshold
+    }
+
+    private func recordAutomaticHandoff(request: LinkRequest, browser: BrowserDescriptor, now: Date = Date()) {
+        let cutoff = now.addingTimeInterval(-BounceLoopPolicy.selfBounceWindow)
+        recentAutomaticHandoffs.removeAll { $0.timestamp < cutoff }
+        recentAutomaticHandoffs.append(RecentAutomaticHandoff(
+            urlKey: bounceLoopKey(for: request.launchURL),
+            browserID: browser.id,
+            browserBundleID: browser.bundleIdentifier,
+            timestamp: now
+        ))
+        if recentAutomaticHandoffs.count > BounceLoopPolicy.maxTrackedHandoffs {
+            recentAutomaticHandoffs.removeFirst(recentAutomaticHandoffs.count - BounceLoopPolicy.maxTrackedHandoffs)
+        }
+    }
+
+    private func bounceLoopKey(for url: URL) -> String {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return url.absoluteString
+        }
+        components.scheme = components.scheme?.lowercased()
+        components.host = components.host?.lowercased()
+        components.fragment = nil
+        return components.string ?? url.absoluteString
     }
 
     private func firstUncertainAttempt() -> UncertainAttempt? {

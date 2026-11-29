@@ -1,6 +1,31 @@
+import Darwin
 import Foundation
 import PrismCore
 import SwiftData
+
+enum PrismSchemaV1: VersionedSchema {
+    static let versionIdentifier = Schema.Version(1, 0, 0)
+
+    static var models: [any PersistentModel.Type] {
+        [
+            RuleRecord.self,
+            HistoryRecord.self,
+            CustomBrowserRecord.self,
+            BrowserOrderRecord.self,
+            SettingsRecord.self
+        ]
+    }
+}
+
+enum PrismMigrationPlan: SchemaMigrationPlan {
+    static var schemas: [any VersionedSchema.Type] {
+        [PrismSchemaV1.self]
+    }
+
+    static var stages: [MigrationStage] {
+        []
+    }
+}
 
 struct ModelContainerResult {
     let container: ModelContainer
@@ -57,7 +82,10 @@ enum ModelContainerFactory {
                 warning: nil
             )
         } catch {
-            guard !inMemory, let resolvedStoreURL, shouldRecoverByBackingUpStore(after: error) else {
+            guard !inMemory,
+                  let resolvedStoreURL,
+                  shouldRecoverByBackingUpStore(after: error, storeURL: resolvedStoreURL)
+            else {
                 throw error
             }
 
@@ -72,13 +100,7 @@ enum ModelContainerFactory {
     }
 
     private static func newContainer(inMemory: Bool, storeURL: URL?) throws -> ModelContainer {
-        let schema = Schema([
-            RuleRecord.self,
-            HistoryRecord.self,
-            CustomBrowserRecord.self,
-            BrowserOrderRecord.self,
-            SettingsRecord.self
-        ])
+        let schema = Schema(versionedSchema: PrismSchemaV1.self)
         let configuration: ModelConfiguration
         if inMemory {
             configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
@@ -87,7 +109,11 @@ enum ModelContainerFactory {
         } else {
             throw ModelContainerFactoryError.missingStoreURL
         }
-        return try ModelContainer(for: schema, configurations: configuration)
+        return try ModelContainer(
+            for: schema,
+            migrationPlan: PrismMigrationPlan.self,
+            configurations: [configuration]
+        )
     }
 
     private static func seedSafeSettings(in container: ModelContainer) throws {
@@ -114,10 +140,20 @@ enum ModelContainerFactory {
 
     private static let maxRetainedBackups = 5
 
-    private static func shouldRecoverByBackingUpStore(after error: Error) -> Bool {
+    private static func shouldRecoverByBackingUpStore(after error: Error, storeURL: URL) -> Bool {
         if let factoryError = error as? ModelContainerFactoryError {
             return factoryError == .simulatedOpenFailure
         }
+        if isExplicitNonCorruptionError(error) {
+            return false
+        }
+        if isExplicitCorruptionError(error) {
+            return true
+        }
+        return hasCorruptOnDiskStoreHeader(at: storeURL)
+    }
+
+    private static func isExplicitNonCorruptionError(_ error: Error) -> Bool {
         let nsError = error as NSError
         if nsError.domain == NSCocoaErrorDomain {
             let nonCorruptionCodes: Set<Int> = [
@@ -125,9 +161,15 @@ enum ModelContainerFactory {
                 NSFileWriteNoPermissionError,
                 NSFileWriteOutOfSpaceError,
                 NSFileWriteVolumeReadOnlyError,
+                134_091, // NSPersistentStoreIncompatibleVersionHashError
+                134_092, // NSPersistentStoreTimeoutError
+                134_100, // NSPersistentStoreIncompatibleSchemaError
+                134_110, // NSMigrationError
+                134_130, // NSMigrationMissingSourceModelError
+                134_140, // NSMigrationMissingMappingModelError
             ]
             if nonCorruptionCodes.contains(nsError.code) {
-                return false
+                return true
             }
         }
         if nsError.domain == NSPOSIXErrorDomain {
@@ -138,16 +180,69 @@ enum ModelContainerFactory {
                 Int(EROFS),
                 Int(EMFILE),
                 Int(ENFILE),
+                Int(EBUSY),
+                Int(EAGAIN),
+                Int(EIO),
             ]
             if nonCorruptionPOSIX.contains(nsError.code) {
-                return false
+                return true
+            }
+        }
+        if nsError.domain == "NSSQLiteErrorDomain" {
+            // SQLITE_BUSY (5), SQLITE_LOCKED (6), SQLITE_NOMEM (7), SQLITE_READONLY (8), SQLITE_IOERR (10), SQLITE_FULL (13)
+            let nonCorruptionSQLite: Set<Int> = [5, 6, 7, 8, 10, 13]
+            if nonCorruptionSQLite.contains(nsError.code) {
+                return true
             }
         }
         if let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? Error,
-           !shouldRecoverByBackingUpStore(after: underlying) {
+           isExplicitNonCorruptionError(underlying) {
+            return true
+        }
+        return false
+    }
+
+    private static func isExplicitCorruptionError(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        if nsError.domain == "NSSQLiteErrorDomain" {
+            // SQLITE_CORRUPT (11), SQLITE_NOTADB (26)
+            if nsError.code == 11 || nsError.code == 26 {
+                return true
+            }
+        }
+        if nsError.domain == NSCocoaErrorDomain {
+            // NSPropertyListReadCorruptError (259), NSPersistentStoreInvalidTypeError (134080)
+            if nsError.code == 259 || nsError.code == 134_080 {
+                return true
+            }
+        }
+        if let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? Error,
+           isExplicitCorruptionError(underlying) {
+            return true
+        }
+        return false
+    }
+
+    /// Detects obvious on-disk corruption (a directory where the store file should be,
+    /// or a non-empty file lacking the standard 16-byte SQLite header) without wiping
+    /// healthy SQLite stores on transient busy/lock/migration errors.
+    private static func hasCorruptOnDiskStoreHeader(at storeURL: URL) -> Bool {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: storeURL.path, isDirectory: &isDirectory) else {
             return false
         }
-        return true
+        if isDirectory.boolValue {
+            return true
+        }
+        guard let handle = try? FileHandle(forReadingFrom: storeURL) else {
+            return false
+        }
+        defer { try? handle.close() }
+        guard let header = try? handle.read(upToCount: 16), !header.isEmpty else {
+            return false
+        }
+        let sqliteMagic = Data("SQLite format 3\0".utf8)
+        return header != sqliteMagic
     }
 
     private static func backupStoreArtifacts(at storeURL: URL) throws -> URL {

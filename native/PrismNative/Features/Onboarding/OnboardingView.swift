@@ -125,6 +125,7 @@ struct OnboardingView: View {
     @State private var demoRuleGithubEnabled = true
     @State private var demoRuleSourceEnabled = false
     @State private var activeLocaleOverride: Locale?
+    @State private var showLicenseSheet = false
     private let fillsMinimumWindowSize: Bool
 
     init(
@@ -149,6 +150,19 @@ struct OnboardingView: View {
         effectiveLocale.identifier.lowercased().hasPrefix("zh")
     }
 
+    private var effectiveLocalizationBundle: Bundle {
+        let code = isChineseInterface ? "zh-Hans" : "en"
+        if let path = Bundle.main.path(forResource: code, ofType: "lproj"),
+           let bundle = Bundle(path: path) {
+            return bundle
+        }
+        return .main
+    }
+
+    private func localized(_ key: String, defaultValue: String? = nil) -> String {
+        effectiveLocalizationBundle.localizedString(forKey: key, value: defaultValue, table: nil)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             headerBar
@@ -169,6 +183,14 @@ struct OnboardingView: View {
         .accessibilityIdentifier("onboarding.content")
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await model.refreshHandlerStatusSilently() }
+        }
+        .sheet(isPresented: $showLicenseSheet) {
+            LicenseActivationSheet(
+                licenseManager: model.licenseManager,
+                onUnlocked: {
+                    model.selectPresentationMode(.preview)
+                }
+            )
         }
     }
 
@@ -205,7 +227,7 @@ struct OnboardingView: View {
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Setup progress")
-            .accessibilityValue(String(format: NSLocalizedString("Step %d of %d", comment: "Onboarding progress"), model.step.stepNumber, OnboardingStep.allCases.count))
+            .accessibilityValue(String(format: localized("Step %d of %d"), model.step.stepNumber, OnboardingStep.allCases.count))
             .accessibilityIdentifier("onboarding.progress")
 
             Spacer(minLength: 8)
@@ -376,7 +398,7 @@ struct OnboardingView: View {
                     identifier: "onboarding.rules.demoURL"
                 )
                 ruleDemoRow(
-                    title: NSLocalizedString("onboarding.v3.rules.sourceRule.title", comment: "Demo source rule"),
+                    title: localized("onboarding.v3.rules.sourceRule.title"),
                     detailKey: "onboarding.v3.rules.sourceRule.detail",
                     isOn: $demoRuleSourceEnabled,
                     identifier: "onboarding.rules.demoSource"
@@ -457,31 +479,70 @@ struct OnboardingView: View {
         detailKey: String,
         identifier: String
     ) -> some View {
-        let isSelected = model.selectedPresentationMode == mode
+        let isLocked = mode == .preview && !model.isLinkPreviewUnlocked
+        let isSelected = !isLocked && model.selectedPresentationMode == mode
+        let badgeText: String? = {
+            guard mode == .preview, model.isPaywallEnabled else { return nil }
+            switch model.licenseState {
+            case .free, .trialExpired:
+                return "Pro"
+            case let .trial(_, remainingDays):
+                return String(
+                    format: localized("license.badge.trialDays", defaultValue: "Trial · %lldd"),
+                    Int64(remainingDays)
+                )
+            case .pro:
+                return nil
+            }
+        }()
         return Button {
-            model.selectPresentationMode(mode)
+            if isLocked {
+                showLicenseSheet = true
+            } else {
+                model.selectPresentationMode(mode)
+            }
         } label: {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(LocalizedStringKey(titleKey))
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(SettingsPalette.primary)
+                    HStack(spacing: 6) {
+                        Text(LocalizedStringKey(titleKey))
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(SettingsPalette.primary)
+                        if let badgeText {
+                            Text(badgeText)
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(SettingsPalette.secondary)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1.5)
+                                .background(SettingsPalette.window, in: Capsule())
+                                .overlay {
+                                    Capsule().stroke(SettingsPalette.border, lineWidth: 1)
+                                }
+                        }
+                    }
                     Text(LocalizedStringKey(detailKey))
                         .font(.system(size: 11))
                         .foregroundStyle(SettingsPalette.muted)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
-                ZStack {
-                    Circle()
-                        .stroke(isSelected ? SettingsPalette.primary : SettingsPalette.borderStrong, lineWidth: 1.4)
-                    if isSelected {
+                if isLocked {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(SettingsPalette.tertiary)
+                        .frame(width: 14, height: 14)
+                } else {
+                    ZStack {
                         Circle()
-                            .fill(SettingsPalette.primary)
-                            .frame(width: 6, height: 6)
+                            .stroke(isSelected ? SettingsPalette.primary : SettingsPalette.borderStrong, lineWidth: 1.4)
+                        if isSelected {
+                            Circle()
+                                .fill(SettingsPalette.primary)
+                                .frame(width: 6, height: 6)
+                        }
                     }
+                    .frame(width: 14, height: 14)
                 }
-                .frame(width: 14, height: 14)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
@@ -497,6 +558,7 @@ struct OnboardingView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityHint(isLocked ? Text(LocalizedStringKey("license.card.lockedHint")) : Text(""))
         .accessibilityIdentifier(identifier)
     }
 
@@ -555,7 +617,7 @@ struct OnboardingView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(alert.title). \(alert.message)")
+        .accessibilityLabel("\(localized(alert.title)). \(localized(alert.message))")
         .accessibilityIdentifier(alert.accessibilityIdentifier)
     }
 
@@ -632,21 +694,21 @@ struct OnboardingView: View {
     private var stageCaption: String {
         switch model.step {
         case .welcome:
-            NSLocalizedString("onboarding.v3.welcome.caption", comment: "Welcome stage caption")
+            localized("onboarding.v3.welcome.caption")
         case .presentationStyle:
             if model.selectedPresentationMode == .compact {
-                String(format: NSLocalizedString("onboarding.v3.style.compact.caption", comment: "Compact caption"), simulatedBrowser)
+                String(format: localized("onboarding.v3.style.compact.caption"), simulatedBrowser)
             } else {
-                String(format: NSLocalizedString("onboarding.v3.style.preview.caption", comment: "Preview caption"), simulatedBrowser)
+                String(format: localized("onboarding.v3.style.preview.caption"), simulatedBrowser)
             }
         case .routingRules:
-            NSLocalizedString("onboarding.v3.rules.caption", comment: "Rules stage caption")
+            localized("onboarding.v3.rules.caption")
         case .linkHandling:
-            NSLocalizedString("onboarding.v3.setup.caption", comment: "Setup stage caption")
+            localized("onboarding.v3.setup.caption")
         case .testLink:
             model.testLinkWasAccepted
-                ? NSLocalizedString("onboarding.v3.ready.captionVerified", comment: "Verified caption")
-                : NSLocalizedString("onboarding.v3.ready.caption", comment: "Ready caption")
+                ? localized("onboarding.v3.ready.captionVerified")
+                : localized("onboarding.v3.ready.caption")
         }
     }
 
@@ -655,7 +717,7 @@ struct OnboardingView: View {
     private var compactSelectorStageCard: some View {
         VStack(spacing: 8) {
             HStack(spacing: 5) {
-                stagePill(NSLocalizedString("onboarding.v3.stage.sourceApp", comment: "Source app"))
+                stagePill(localized("onboarding.v3.stage.sourceApp"))
                 stageURLPill("github.com/Halewwang/Prism")
                 stagePill("Esc")
             }
@@ -943,7 +1005,7 @@ struct OnboardingView: View {
                         .accessibilityIdentifier("onboarding.browsers.addCustomBrowser")
                     }
                 } else {
-                    Text(String(format: NSLocalizedString("overview.browserCount", comment: "Browser ready count"), Int64(model.usableBrowsers.count)))
+                    Text(String(format: localized("overview.browserCount"), Int64(model.usableBrowsers.count)))
                         .font(.system(size: 11.5))
                         .foregroundStyle(SettingsPalette.muted)
                         .accessibilityIdentifier("onboarding.browsers.readyCount")
@@ -989,21 +1051,21 @@ struct OnboardingView: View {
 
     private var handlerDetailSummary: String {
         if model.isCheckingHandlers {
-            return NSLocalizedString("Checking…", comment: "Checking handler")
+            return localized("Checking…")
         }
         if model.isDefaultHandlerActive {
-            return NSLocalizedString("HTTP + HTTPS active", comment: "Both active")
+            return localized("HTTP + HTTPS active")
         }
         if !model.handlerStatusIsKnown {
-            return NSLocalizedString("onboarding.v3.setup.handler.required", comment: "Required handler")
+            return localized("onboarding.v3.setup.handler.required")
         }
         let missing = [model.httpHandlerIsActive ? nil : "HTTP", model.httpsHandlerIsActive ? nil : "HTTPS"].compactMap { $0 }
-        return String(format: NSLocalizedString("onboarding.v3.setup.handler.pending", comment: "Pending schemes"), missing.joined(separator: " & "))
+        return String(format: localized("onboarding.v3.setup.handler.pending"), missing.joined(separator: " & "))
     }
 
     private var browsersSubtitle: String {
         if model.usableBrowsers.isEmpty {
-            return NSLocalizedString("No browsers are ready yet", comment: "No browsers")
+            return localized("No browsers are ready yet")
         }
         let names = model.usableBrowsers.prefix(4).map(\.displayName)
         return names.joined(separator: " · ")

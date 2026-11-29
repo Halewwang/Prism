@@ -11,9 +11,9 @@ struct SelectorAppearanceTests {
         let aqua = try #require(NSAppearance(named: .aqua))
 
         #expect(try rgb255(SelectorPalette.fieldNSColor, appearance: aqua) == [248, 248, 248])
-        #expect(try rgb255(SelectorPalette.selectedNSColor, appearance: aqua) == [238, 238, 238])
+        #expect(try rgb255(SelectorPalette.selectedNSColor, appearance: aqua) == [232, 232, 235])
         #expect(try rgb255(SelectorPalette.borderNSColor, appearance: aqua) == [225, 225, 225])
-        #expect(try rgb255(SelectorPalette.selectionBorderNSColor, appearance: aqua) == [225, 225, 225])
+        #expect(try rgb255(SelectorPalette.selectionBorderNSColor, appearance: aqua) == [184, 184, 190])
     }
 
     @Test func darkPaletteResolvesToDarkSurfacesInsteadOfFixedLightGray() throws {

@@ -153,22 +153,31 @@ struct RuleEditorDraft: Identifiable {
         )
     }
 
-    private func normalizedHost(_ rawValue: String) -> String? {
-        let candidate: String
-        if let url = URL(string: rawValue), let host = url.host(percentEncoded: false) {
-            candidate = host
-        } else {
-            candidate = rawValue
-                .replacingOccurrences(of: "https://", with: "", options: .caseInsensitive)
-                .replacingOccurrences(of: "http://", with: "", options: .caseInsensitive)
-                .split(separator: "/", maxSplits: 1)
-                .first
-                .map(String.init) ?? rawValue
+    static func normalizeHost(_ rawValue: String) -> String? {
+        let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains(where: \.isWhitespace) else {
+            return nil
         }
-        let normalized = candidate
+        let urlString = trimmed.contains("://") ? trimmed : "https://\(trimmed)"
+        guard let url = URL(string: urlString),
+              let host = url.host(percentEncoded: false)
+        else {
+            return nil
+        }
+        let normalized = host
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: "."))
             .lowercased()
-        return normalized.isEmpty ? nil : normalized
+        guard !normalized.isEmpty,
+              !normalized.contains(where: \.isWhitespace),
+              !normalized.contains("/")
+        else {
+            return nil
+        }
+        return normalized
+    }
+
+    private func normalizedHost(_ rawValue: String) -> String? {
+        Self.normalizeHost(rawValue)
     }
 }

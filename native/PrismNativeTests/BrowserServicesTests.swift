@@ -906,7 +906,7 @@ private func browserDescriptor(
     #expect(workspace.openedURLs.isEmpty)
     #expect(workspace.profileLaunches.count == 1)
     #expect(workspace.profileLaunches.first?.0 == apps.urls[0].standardizedFileURL)
-    #expect(workspace.profileLaunches.first?.1 == ["--profile-directory=Profile 1", url.absoluteString])
+    #expect(workspace.profileLaunches.first?.1 == ["--profile-directory=Profile 1", "--", url.absoluteString])
 }
 
 @Test @MainActor func launcherRejectsDeletedProfileWithoutFallbackOrRecreation() async throws {

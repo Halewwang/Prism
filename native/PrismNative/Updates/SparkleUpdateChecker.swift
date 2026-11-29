@@ -119,9 +119,13 @@ struct SparkleUpdateConfiguration: Equatable {
 
     var isReady: Bool {
         guard feedURL?.scheme?.lowercased() == "https",
+              let host = feedURL?.host, !host.isEmpty,
               let publicEDKey,
-              !publicEDKey.isEmpty
+              !publicEDKey.isEmpty,
+              !publicEDKey.hasPrefix("$("),
+              let rawKey = Data(base64Encoded: publicEDKey),
+              rawKey.count == 32
         else { return false }
-        return !publicEDKey.hasPrefix("$(")
+        return true
     }
 }

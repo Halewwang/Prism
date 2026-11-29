@@ -12,6 +12,7 @@ struct InstallerSystem {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
+        process.standardInput = FileHandle.nullDevice
         let output = Pipe()
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
@@ -27,7 +28,10 @@ struct InstallerSystem {
         var buffer = [UInt8](repeating: 0, count: 4096)
         let count = buffer.withUnsafeMutableBytes { installerProcPIDPath(pid, $0.baseAddress!, UInt32($0.count)) }
         guard count > 0 else { throw UpdateInstallationError.parentMismatch }
-        let path = String(decoding: buffer.prefix { $0 != 0 }, as: UTF8.self)
+        let pathBytes = Array(buffer.prefix { $0 != 0 })
+        guard let path = String(bytes: pathBytes, encoding: .utf8), !path.isEmpty else {
+            throw UpdateInstallationError.parentMismatch
+        }
         var seconds: UInt64 = 0
         var microseconds: UInt64 = 0
         var uid: UInt32 = 0
@@ -71,8 +75,55 @@ struct InstallerSystem {
         let minimumParts = minimumTokens.compactMap { Int($0) }
         guard minimumParts.count == minimumTokens.count, minimumTokens.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && $0.isNumber } }), minimumParts.count >= 1, minimumParts.count <= 3 else { throw UpdateInstallationError.invalidApplication }
         let required = OperatingSystemVersion(majorVersion: minimumParts[0], minorVersion: minimumParts.count > 1 ? minimumParts[1] : 0, patchVersion: minimumParts.count > 2 ? minimumParts[2] : 0)
-        guard ProcessInfo.processInfo.isOperatingSystemAtLeast(required), FileManager.default.isExecutableFile(atPath: url.appendingPathComponent("Contents/MacOS/Prism").path) else { throw UpdateInstallationError.invalidApplication }
+        let executablePath = url.appendingPathComponent("Contents/MacOS/Prism").path
+        guard ProcessInfo.processInfo.isOperatingSystemAtLeast(required), FileManager.default.isExecutableFile(atPath: executablePath) else { throw UpdateInstallationError.invalidApplication }
+        #if arch(arm64)
+        let hostArchitecture = "arm64"
+        #else
+        let hostArchitecture = "x86_64"
+        #endif
+        let archOutput = String(decoding: try run("/usr/bin/lipo", ["-archs", executablePath]), as: UTF8.self)
+        guard archOutput.split(whereSeparator: \.isWhitespace).contains(Substring(hostArchitecture)) else {
+            throw UpdateInstallationError.invalidApplication
+        }
+        #if PRISM_PUBLIC_TEST || DEBUG
         _ = try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", url.path])
+        #else
+        let requirement = "=designated => anchor apple generic and identifier \"\(PrismUpdateTrust.bundleIdentifier)\" and certificate leaf[field.1.2.840.113635.100.6.1.13]"
+        _ = try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R", requirement, url.path])
+        #endif
+    }
+
+    static func pathExistsIncludingSymlink(_ path: String) -> Bool {
+        var st = stat()
+        return lstat(path, &st) == 0
+    }
+
+    static func validateContainedLinks(in root: URL) throws {
+        let files = FileManager.default
+        let standardizedRoot = root.standardizedFileURL
+        let rootValues = try standardizedRoot.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard rootValues.isDirectory == true, rootValues.isSymbolicLink != true,
+              let enumerator = files.enumerator(at: standardizedRoot, includingPropertiesForKeys: [.isSymbolicLinkKey], options: [])
+        else { throw UpdateInstallationError.unsafePath }
+        let canonicalRoot = standardizedRoot.resolvingSymlinksInPath().path + "/"
+        for case let entry as URL in enumerator {
+            if try entry.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == true {
+                let rawTarget = try files.destinationOfSymbolicLink(atPath: entry.path)
+                guard !rawTarget.isEmpty, !rawTarget.hasPrefix("/") else {
+                    throw UpdateInstallationError.unsafePath
+                }
+                let lexicalTarget = entry.deletingLastPathComponent()
+                    .appendingPathComponent(rawTarget)
+                    .standardizedFileURL
+                guard lexicalTarget.path.hasPrefix(canonicalRoot),
+                      files.fileExists(atPath: lexicalTarget.path),
+                      entry.resolvingSymlinksInPath().path.hasPrefix(canonicalRoot)
+                else {
+                    throw UpdateInstallationError.unsafePath
+                }
+            }
+        }
     }
 
     static func validateControlDirectory(_ url: URL) throws {

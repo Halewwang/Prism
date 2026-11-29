@@ -48,14 +48,20 @@ final class SelectorViewModel {
     var addressText: String {
         didSet { addressError = nil }
     }
+    var isEditingAddress = false
     var previewURL: URL? {
         didSet {
-            if addressText == (oldValue ?? url).absoluteString {
+            if !isEditingAddress || addressText == (oldValue ?? url).absoluteString {
                 addressText = (previewURL ?? url).absoluteString
             }
         }
     }
     private var addressError: String?
+
+    func revertAddressEdit() {
+        addressText = (previewURL ?? url).absoluteString
+        addressError = nil
+    }
 
     private(set) var browsers: [BrowserDescriptor]
     private(set) var selectedIndex: Int
@@ -392,9 +398,11 @@ final class SelectorViewModel {
     private var parsedAddressURL: URL? {
         guard case .web = target else { return nil }
         let text = addressText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !text.contains(where: \.isWhitespace),
-              let candidate = URL(string: text),
-              let address = candidate.scheme == nil ? URL(string: "https://" + text) : candidate,
+        guard !text.isEmpty, !text.contains(where: \.isWhitespace) else { return nil }
+        // Only treat the input as having an explicit scheme when it contains "://";
+        // otherwise host:port inputs like "localhost:3000" would parse "localhost" as a scheme.
+        let urlString = text.contains("://") ? text : "https://" + text
+        guard let address = URL(string: urlString),
               LinkPreviewNavigationPolicy.canOpen(address)
         else { return nil }
         return address

@@ -99,12 +99,11 @@ struct UpdateManifest: Decodable, Sendable {
 }
 
 /// Only GitHub's documented release asset hosts are accepted, including every redirect hop.
-final class UpdateAssetTransport: NSObject, URLSessionTaskDelegate, Sendable {
+enum UpdateAssetTransport {
     static func permits(_ url: URL) -> Bool {
-        url.scheme == "https" && ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"].contains(url.host ?? "") && url.user == nil && url.password == nil && url.port == nil
-    }
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
-        completionHandler(request.url.map(Self.permits) == true ? request : nil)
+        url.scheme?.lowercased() == "https"
+            && ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"].contains(url.host?.lowercased() ?? "")
+            && url.user == nil && url.password == nil && url.port == nil
     }
 
     static func download(_ url: URL, to file: URL, maximumBytes: Int64, expectedBytes: Int64? = nil, progress: @escaping @Sendable (Double?) -> Void = { _ in }) async throws {
@@ -122,6 +121,7 @@ final class UpdateAssetTransport: NSObject, URLSessionTaskDelegate, Sendable {
         defer { session.invalidateAndCancel() }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.setValue("Prism", forHTTPHeaderField: "User-Agent")
+        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         let task = session.dataTask(with: request)
         try await withTaskCancellationHandler {
             try Task.checkCancellation()
@@ -158,8 +158,16 @@ private final class StreamingDownloadDelegate: NSObject, URLSessionDataDelegate,
     }
 
     func start(task: URLSessionDataTask, continuation: CheckedContinuation<Void, Error>) {
-        lock.withLock {
+        let preExistingError: Error? = lock.withLock {
+            if let terminalError {
+                return terminalError
+            }
             self.continuation = continuation
+            return nil
+        }
+        if let preExistingError {
+            continuation.resume(throwing: preExistingError)
+            return
         }
         task.resume()
     }
@@ -361,15 +369,10 @@ private final class StreamingDownloadDelegate: NSObject, URLSessionDataDelegate,
 // Internal pure filesystem checks are shared with tests; all process operations are absolute argv.
 enum UpdateApplicationValidation {
     static func validateContainedLinks(_ application: URL) throws {
-        let fm = FileManager.default
-        let root = application.standardizedFileURL
-        let values = try root.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-        guard values.isDirectory == true, values.isSymbolicLink != true, let enumerator = fm.enumerator(at: root, includingPropertiesForKeys: [.isSymbolicLinkKey], options: []) else { throw UpdatePreparationError.invalidApplication }
-        let canonicalRoot = root.resolvingSymlinksInPath().path + "/"
-        for case let item as URL in enumerator {
-            if try item.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == true {
-                guard item.resolvingSymlinksInPath().path.hasPrefix(canonicalRoot) else { throw UpdatePreparationError.invalidApplication }
-            }
+        do {
+            try InstallerSystem.validateContainedLinks(in: application)
+        } catch {
+            throw UpdatePreparationError.invalidApplication
         }
     }
     static func validate(_ application: URL, version: String, minimumSystemVersion: String) async throws {
@@ -408,6 +411,7 @@ private final class UpdateCommand: @unchecked Sendable {
                     let output = Pipe()
                     process.executableURL = URL(fileURLWithPath: executable)
                     process.arguments = arguments
+                    process.standardInput = FileHandle.nullDevice
                     process.standardOutput = output
                     process.standardError = FileHandle.nullDevice
                     command.lock.lock()

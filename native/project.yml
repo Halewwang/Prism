@@ -64,8 +64,9 @@ targets:
     postBuildScripts:
       - name: Embed update installer
         script: |
+          set -euo pipefail
           mkdir -p "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers"
-          cp "$BUILT_PRODUCTS_DIR/PrismUpdateInstaller" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/PrismUpdateInstaller"
+          cp -f "$BUILT_PRODUCTS_DIR/PrismUpdateInstaller" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/PrismUpdateInstaller"
           if [ "$CODE_SIGNING_ALLOWED" = "YES" ] && [ -n "$EXPANDED_CODE_SIGN_IDENTITY" ]; then
             if [ "$EXPANDED_CODE_SIGN_IDENTITY" = "-" ]; then
               /usr/bin/codesign --force --sign - --options runtime --timestamp=none "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/PrismUpdateInstaller"
@@ -84,7 +85,7 @@ targets:
     resources:
       - path: PrismNative/Resources/SupportedSources.json
     dependencies:
-      - target: PrismUpdateInstaller
+      - target: PrismUpdateInstallerPublicTest
         embed: false
       - package: PrismCore
     settings:
@@ -130,8 +131,9 @@ targets:
     postBuildScripts:
       - name: Embed update installer
         script: |
+          set -euo pipefail
           mkdir -p "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers"
-          cp "$BUILT_PRODUCTS_DIR/PrismUpdateInstaller" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/PrismUpdateInstaller"
+          cp -f "$BUILT_PRODUCTS_DIR/PrismUpdateInstallerPublicTest" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/PrismUpdateInstaller"
           if [ "$CODE_SIGNING_ALLOWED" = "YES" ] && [ -n "$EXPANDED_CODE_SIGN_IDENTITY" ]; then
             if [ "$EXPANDED_CODE_SIGN_IDENTITY" = "-" ]; then
               /usr/bin/codesign --force --sign - --options runtime --timestamp=none "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/PrismUpdateInstaller"
@@ -139,7 +141,7 @@ targets:
               /usr/bin/codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" --options runtime --timestamp "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/PrismUpdateInstaller"
             fi
           fi
-        inputFiles: ["$(BUILT_PRODUCTS_DIR)/PrismUpdateInstaller"]
+        inputFiles: ["$(BUILT_PRODUCTS_DIR)/PrismUpdateInstallerPublicTest"]
         outputFiles: ["$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/PrismUpdateInstaller"]
     entitlements:
       path: PrismNative/Resources/PrismNative.entitlements
@@ -149,9 +151,23 @@ targets:
     sources: [PrismUpdateInstaller, UpdateInstallerShared, PrismNative/Updates/PrismUpdateTrust.swift]
     settings:
       base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.prism.app.update-installer
         PRODUCT_NAME: PrismUpdateInstaller
         MACOSX_DEPLOYMENT_TARGET: 15.0
         SWIFT_VERSION: 6.0
+        ENABLE_HARDENED_RUNTIME: YES
+        GENERATE_INFOPLIST_FILE: YES
+  PrismUpdateInstallerPublicTest:
+    type: tool
+    platform: macOS
+    sources: [PrismUpdateInstaller, UpdateInstallerShared, PrismNative/Updates/PrismUpdateTrust.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.prism.app.update-installer
+        PRODUCT_NAME: PrismUpdateInstallerPublicTest
+        MACOSX_DEPLOYMENT_TARGET: 15.0
+        SWIFT_VERSION: 6.0
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) PRISM_PUBLIC_TEST
         ENABLE_HARDENED_RUNTIME: YES
         GENERATE_INFOPLIST_FILE: YES
   PrismNativeTests:

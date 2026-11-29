@@ -1,0 +1,21 @@
+{
+  "name": "prism-license-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --test test/server.test.ts",
+    "db:migrate:local": "wrangler d1 migrations apply prism-licenses --local",
+    "db:migrate:remote": "wrangler d1 migrations apply prism-licenses --remote",
+    "keys:generate": "node scripts/generate-keypair.mjs",
+    "licenses:generate": "node scripts/admin-cli.mjs generate",
+    "licenses:revoke": "node scripts/admin-cli.mjs revoke"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261127.1",
+    "typescript": "^5.8.0",
+    "wrangler": "^4.0.0"
+  }
+}

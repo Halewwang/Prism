@@ -23,7 +23,7 @@ struct WindowPresentationAnimationTests {
 
         WindowPresentationAnimation.show(window, reduceMotion: false) {
             orderedWithAnimation = layer.animation(forKey: "prism.windowPresentation") != nil
-                && window.alphaValue == 1
+                && window.alphaValue == 0
             window.orderFront(nil)
         }
 

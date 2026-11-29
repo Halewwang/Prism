@@ -20,6 +20,8 @@ struct SettingsManagementView: View {
     @State private var languageRestartRequired = false
     @State private var publishedInstaller: GitHubPublishedInstaller?
     @State private var showBrowserManagement = false
+    @State private var showLicenseSheet = false
+    @State private var pendingPreviewActivationAfterUnlock = false
     @State private var showResetConfirmation = false
     @State private var isClearingPreviewData = false
     @State private var previewDataCleared = false
@@ -30,9 +32,29 @@ struct SettingsManagementView: View {
             settingsCards
         }
         .task { await loadContext() }
-        .onAppear { consumeBrowserManagementRequest() }
+        .onAppear {
+            consumeBrowserManagementRequest()
+            consumeLicenseActivationRequest()
+            environment.licenseManager.refreshExpirationIfNeeded()
+        }
         .onChange(of: environment.pendingBrowserManagement) { _, pending in
             if pending { consumeBrowserManagementRequest() }
+        }
+        .onChange(of: environment.pendingLicenseActivation) { _, pending in
+            if pending { consumeLicenseActivationRequest() }
+        }
+        .sheet(isPresented: $showLicenseSheet, onDismiss: {
+            pendingPreviewActivationAfterUnlock = false
+        }) {
+            LicenseActivationSheet(
+                licenseManager: environment.licenseManager,
+                onUnlocked: {
+                    if pendingPreviewActivationAfterUnlock {
+                        _ = environment.mutateSettings { $0.selectorPresentationMode = .preview }
+                        pendingPreviewActivationAfterUnlock = false
+                    }
+                }
+            )
         }
         .sheet(isPresented: $showBrowserManagement, onDismiss: {
             Task {
@@ -96,7 +118,7 @@ struct SettingsManagementView: View {
                 }
                 settingsSeparator
                 selectorPresentationModeRow
-                if environment.settings.selectorPresentationMode == .preview {
+                if environment.effectiveSelectorPresentationMode == .preview {
                     settingsSeparator
                     settingsRow(
                         title: "linkPreview.position.title", detail: "",
@@ -112,6 +134,12 @@ struct SettingsManagementView: View {
                     Button("Manage…") { showBrowserManagement = true }
                         .buttonStyle(WorkspaceButtonStyle(kind: .secondary, height: 31, horizontalPadding: 10, fontSize: 13))
                         .accessibilityIdentifier("settings.manageBrowsers")
+                }
+            }
+
+            if environment.paywallEnabled {
+                settingsSection("license.section.title", symbol: "key") {
+                    licenseStatusRow
                 }
             }
 
@@ -188,7 +216,8 @@ struct SettingsManagementView: View {
                 settingsRow(
                     title: "settings.rulesBackup.title",
                     detail: rulesBackupStatus ?? "settings.rulesBackup.detail",
-                    symbol: "square.and.arrow.up.on.square", tint: SettingsPalette.primary
+                    symbol: "square.and.arrow.up.on.square", tint: SettingsPalette.primary,
+                    detailIsVerbatim: rulesBackupStatus != nil
                 ) {
                     HStack(spacing: 8) {
                         Button("settings.rulesBackup.export") { exportRules() }
@@ -273,6 +302,13 @@ struct SettingsManagementView: View {
         if environment.consumeBrowserManagement() { showBrowserManagement = true }
     }
 
+    private func consumeLicenseActivationRequest() {
+        if environment.consumeLicenseActivation() {
+            pendingPreviewActivationAfterUnlock = false
+            showLicenseSheet = true
+        }
+    }
+
     private var settingsSeparator: some View {
         SettingsSeparator(color: SettingsPalette.window)
     }
@@ -317,11 +353,174 @@ struct SettingsManagementView: View {
                     .frame(minHeight: 17, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            SelectorPresentationModePicker(selection: setting(\.selectorPresentationMode))
+            SelectorPresentationModePicker(
+                selection: effectivePresentationModeBinding,
+                isPreviewLocked: !environment.isLinkPreviewUnlocked,
+                previewBadgeText: previewModeBadgeText,
+                onRequestUnlock: {
+                    pendingPreviewActivationAfterUnlock = true
+                    showLicenseSheet = true
+                }
+            )
+            if environment.hasLockedLegacyPreviewPreference {
+                legacyPreviewNoticeBanner
+            }
         }
         .padding(.horizontal, 18)
         .padding(.top, 14)
         .padding(.bottom, 18)
+    }
+
+    private var effectivePresentationModeBinding: Binding<SelectorPresentationMode> {
+        Binding(
+            get: { environment.effectiveSelectorPresentationMode },
+            set: { value in
+                if value == .preview, !environment.isLinkPreviewUnlocked {
+                    pendingPreviewActivationAfterUnlock = true
+                    showLicenseSheet = true
+                    return
+                }
+                guard environment.mutateSettings({ $0.selectorPresentationMode = value }) else {
+                    actionMessage = "Prism could not save this setting. Your previous value is still in use."
+                    return
+                }
+            }
+        )
+    }
+
+    private var previewModeBadgeText: String? {
+        guard environment.paywallEnabled else { return nil }
+        switch environment.licenseState {
+        case .free, .trialExpired:
+            return "Pro"
+        case let .trial(_, remainingDays):
+            return String(
+                format: String(localized: "license.badge.trialDays", defaultValue: "Trial · %lldd"),
+                Int64(remainingDays)
+            )
+        case .pro:
+            return nil
+        }
+    }
+
+    private var legacyPreviewNoticeBanner: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: "info.circle")
+                .font(.system(size: 13))
+                .foregroundStyle(SettingsPalette.secondary)
+                .accessibilityHidden(true)
+            Text("license.legacyPreview.notice")
+                .font(.system(size: 12))
+                .foregroundStyle(SettingsPalette.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button(environment.licenseState.canStartTrial ? "license.action.tryOrUnlock" : "license.action.enterCode") {
+                pendingPreviewActivationAfterUnlock = true
+                showLicenseSheet = true
+            }
+            .buttonStyle(WorkspaceButtonStyle(kind: .secondary, height: 28, horizontalPadding: 10, fontSize: 12))
+            .accessibilityIdentifier("settings.legacyPreviewUnlock")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(SettingsPalette.window, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(SettingsPalette.border, lineWidth: 1)
+        }
+        .accessibilityIdentifier("settings.legacyPreviewNotice")
+    }
+
+    private var licenseStatusRow: some View {
+        settingsRow(
+            title: licenseRowTitle,
+            detail: licenseRowDetail,
+            symbol: "key",
+            tint: SettingsPalette.primary,
+            detailIsVerbatim: true
+        ) {
+            HStack(spacing: 8) {
+                switch environment.licenseState {
+                case .free:
+                    Button("license.action.startTrial") {
+                        pendingPreviewActivationAfterUnlock = false
+                        showLicenseSheet = true
+                    }
+                    .buttonStyle(WorkspaceButtonStyle(kind: .secondary, height: 31, horizontalPadding: 10, fontSize: 13))
+                    .accessibilityIdentifier("settings.license.startTrial")
+
+                    Button("license.action.enterCode") {
+                        pendingPreviewActivationAfterUnlock = false
+                        showLicenseSheet = true
+                    }
+                    .buttonStyle(WorkspaceButtonStyle(kind: .primary, height: 31, horizontalPadding: 10, fontSize: 13))
+                    .accessibilityIdentifier("settings.license.activate")
+
+                case .trial, .trialExpired:
+                    Button("license.action.enterCode") {
+                        pendingPreviewActivationAfterUnlock = false
+                        showLicenseSheet = true
+                    }
+                    .buttonStyle(WorkspaceButtonStyle(kind: .primary, height: 31, horizontalPadding: 10, fontSize: 13))
+                    .accessibilityIdentifier("settings.license.activate")
+
+                case .pro:
+                    Button("license.action.manage") {
+                        pendingPreviewActivationAfterUnlock = false
+                        showLicenseSheet = true
+                    }
+                    .buttonStyle(WorkspaceButtonStyle(kind: .secondary, height: 31, horizontalPadding: 10, fontSize: 13))
+                    .accessibilityIdentifier("settings.license.manage")
+                }
+            }
+            .fixedSize(horizontal: true, vertical: false)
+        }
+    }
+
+    private var licenseRowTitle: String {
+        switch environment.licenseState {
+        case .free:
+            return "license.status.freeTitle"
+        case .trial:
+            return "license.status.trialTitle"
+        case .trialExpired:
+            return "license.status.trialExpiredTitle"
+        case .pro:
+            return "license.status.proTitle"
+        }
+    }
+
+    private var licenseRowDetail: String {
+        switch environment.licenseState {
+        case .free:
+            return String(
+                localized: "license.status.freeDetail",
+                defaultValue: "Core routing and browser selector are free. Unlock Link Preview with a 7-day trial or an activation code (up to 2 Macs)."
+            )
+        case let .trial(_, remainingDays):
+            return String(
+                format: String(
+                    localized: "license.status.trialDetailFormat",
+                    defaultValue: "%lld days remaining in your free trial. Enter an activation code anytime for lifetime access on up to 2 Macs."
+                ),
+                Int64(remainingDays)
+            )
+        case .trialExpired:
+            return String(
+                localized: "license.status.trialExpiredDetail",
+                defaultValue: "Your 7-day free trial has ended. Enter an activation code to continue using Link Preview."
+            )
+        case let .pro(maskedCode, _, activeDevices, maxDevices):
+            return String(
+                format: String(
+                    localized: "license.status.proDetailFormat",
+                    defaultValue: "Activated (%@ · %lld/%lld Macs). Works offline on this Mac."
+                ),
+                maskedCode,
+                Int64(activeDevices),
+                Int64(maxDevices)
+            )
+        }
     }
 
     private var linkPreviewPositionPicker: some View {
@@ -531,6 +730,7 @@ struct SettingsManagementView: View {
         symbol: String,
         tint: Color,
         detailColor: Color = SettingsPalette.tertiary,
+        detailIsVerbatim: Bool = false,
         @ViewBuilder control: () -> Control
     ) -> some View {
         HStack(alignment: .center, spacing: 20) {
@@ -540,11 +740,17 @@ struct SettingsManagementView: View {
                     .foregroundStyle(SettingsPalette.secondary)
                     .frame(minHeight: 20, alignment: .leading)
                 if !detail.isEmpty {
-                    Text(LocalizedStringKey(detail))
-                        .font(.system(size: 12))
-                        .foregroundStyle(detailColor)
-                        .frame(minHeight: 17, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
+                    Group {
+                        if detailIsVerbatim {
+                            Text(verbatim: detail)
+                        } else {
+                            Text(LocalizedStringKey(detail))
+                        }
+                    }
+                    .font(.system(size: 12))
+                    .foregroundStyle(detailColor)
+                    .frame(minHeight: 17, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
@@ -577,11 +783,39 @@ struct SettingsManagementView: View {
     }
 
     private var showMenuBarItem: Binding<Bool> {
-        setting(\.showMenuBarItem)
+        Binding(
+            get: { environment.settings.showMenuBarItem },
+            set: { value in
+                guard environment.mutateSettings({
+                    $0.showMenuBarItem = value
+                    if !value {
+                        // Keep Dock icon visible whenever the menu bar icon is turned off.
+                        $0.hideDockIcon = false
+                    }
+                }) else {
+                    actionMessage = "Prism could not save this setting. Your previous value is still in use."
+                    return
+                }
+            }
+        )
     }
 
     private var hideDockIcon: Binding<Bool> {
-        setting(\.hideDockIcon)
+        Binding(
+            get: { environment.settings.hideDockIcon },
+            set: { value in
+                guard environment.mutateSettings({
+                    $0.hideDockIcon = value
+                    if value {
+                        // Ensure the menu bar icon stays available before hiding the Dock icon.
+                        $0.showMenuBarItem = true
+                    }
+                }) else {
+                    actionMessage = "Prism could not save this setting. Your previous value is still in use."
+                    return
+                }
+            }
+        )
     }
 
     private var historyEnabled: Binding<Bool> {
@@ -730,39 +964,61 @@ struct SettingsManagementView: View {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             let envelope = try decoder.decode(RuleBackupEnvelope.self, from: data)
-            guard envelope.schemaVersion == 1 else {
+            guard envelope.schemaVersion == 1, envelope.rules.count <= 1_000 else {
                 actionMessage = "settings.rulesBackup.invalidFile"
                 return
             }
-            let validRules = envelope.rules.filter { Self.isValidImportedRule($0) }
-            guard !validRules.isEmpty || envelope.rules.isEmpty else {
+            let sanitizedRules = envelope.rules.compactMap { Self.sanitizedImportedRule($0) }
+            guard sanitizedRules.count == envelope.rules.count else {
                 actionMessage = "settings.rulesBackup.invalidFile"
                 return
             }
-            for rule in validRules {
+            for rule in sanitizedRules {
                 try environment.ruleRepository.upsert(rule)
             }
             rulesBackupStatus = String(
                 format: String(localized: "settings.rulesBackup.importedCount", defaultValue: "Imported %lld rules."),
-                Int64(validRules.count)
+                Int64(sanitizedRules.count)
             )
         } catch {
             actionMessage = "settings.rulesBackup.importFailed"
         }
     }
 
-    private static func isValidImportedRule(_ rule: RoutingRule) -> Bool {
-        guard !rule.targetBrowserID.rawValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return false
-        }
+    private static func sanitizedImportedRule(_ rule: RoutingRule) -> RoutingRule? {
+        let targetBrowserRaw = rule.targetBrowserID.rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !targetBrowserRaw.isEmpty else { return nil }
+
+        let sanitizedMatcher: RuleMatcher
         switch rule.matcher {
-        case let .exactHost(host), let .hostAndSubdomains(host):
-            return !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case let .exactHost(host):
+            guard let normalized = RuleEditorDraft.normalizeHost(host) else { return nil }
+            sanitizedMatcher = .exactHost(normalized)
+        case let .hostAndSubdomains(host):
+            guard let normalized = RuleEditorDraft.normalizeHost(host) else { return nil }
+            sanitizedMatcher = .hostAndSubdomains(normalized)
         case let .urlContains(value):
-            return !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return nil }
+            sanitizedMatcher = .urlContains(trimmed)
         case let .sourceBundleIdentifier(bundleID):
-            return !bundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let trimmed = bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, !trimmed.contains(where: \.isWhitespace) else { return nil }
+            sanitizedMatcher = .sourceBundleIdentifier(trimmed)
         }
+
+        let trimmedLabel = rule.label?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return RoutingRule(
+            id: rule.id,
+            isEnabled: rule.isEnabled,
+            matcher: sanitizedMatcher,
+            targetBrowserID: BrowserID(targetBrowserRaw),
+            priority: max(0, rule.priority),
+            label: (trimmedLabel?.isEmpty == false) ? trimmedLabel : nil,
+            validationState: .valid,
+            createdAt: rule.createdAt,
+            updatedAt: rule.updatedAt
+        )
     }
 
     private func loadPublishedInstaller() async {

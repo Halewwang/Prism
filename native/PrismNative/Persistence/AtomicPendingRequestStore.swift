@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import PrismCore
 
@@ -34,6 +35,7 @@ actor AtomicPendingRequestStore: PendingRequestStore, PersistenceWarningSource {
             guard envelope.schemaVersion == Self.schemaVersion else {
                 throw RecoveryStoreError.unsupportedSchema
             }
+            try LinkRequestQueue.validateSnapshot(in: envelope.snapshot)
             return envelope.snapshot
         } catch {
             guard Self.shouldRecoverByBackingUpFile(after: error) else {
@@ -62,18 +64,28 @@ actor AtomicPendingRequestStore: PendingRequestStore, PersistenceWarningSource {
 
     private func write(_ snapshot: PendingRequestSnapshot) throws {
         let fileManager = FileManager.default
-        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        try fileManager.createDirectory(
+            at: directory,
+            withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700]
+        )
 
         let destination = recoveryFileURL
         let temporary = directory.appending(path: ".\(Self.filename).\(UUID().uuidString).tmp")
         let data = try JSONEncoder().encode(RecoveryEnvelope(schemaVersion: Self.schemaVersion, snapshot: snapshot))
-        guard fileManager.createFile(atPath: temporary.path, contents: data) else {
+        guard fileManager.createFile(
+            atPath: temporary.path,
+            contents: data,
+            attributes: [.posixPermissions: 0o600]
+        ) else {
             throw RecoveryStoreError.temporaryFileCreationFailed
         }
 
         do {
             let handle = try FileHandle(forWritingTo: temporary)
-            try handle.synchronize()
+            if fcntl(handle.fileDescriptor, F_FULLFSYNC) != 0 {
+                try handle.synchronize()
+            }
             try handle.close()
 
             if fileManager.fileExists(atPath: destination.path) {
@@ -90,42 +102,17 @@ actor AtomicPendingRequestStore: PendingRequestStore, PersistenceWarningSource {
     private static let maxRetainedBackups = 5
 
     private static func shouldRecoverByBackingUpFile(after error: Error) -> Bool {
-        if error is DecodingError {
+        if error is DecodingError || error is LinkRequestQueueError {
             return true
         }
         if let storeError = error as? RecoveryStoreError {
             return storeError == .unsupportedSchema
         }
         let nsError = error as NSError
-        if nsError.domain == NSCocoaErrorDomain {
-            let nonCorruptionCodes: Set<Int> = [
-                NSFileReadNoPermissionError,
-                NSFileWriteNoPermissionError,
-                NSFileWriteOutOfSpaceError,
-                NSFileWriteVolumeReadOnlyError,
-            ]
-            if nonCorruptionCodes.contains(nsError.code) {
-                return false
-            }
+        if let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? Error {
+            return shouldRecoverByBackingUpFile(after: underlying)
         }
-        if nsError.domain == NSPOSIXErrorDomain {
-            let nonCorruptionPOSIX: Set<Int> = [
-                Int(EACCES),
-                Int(EPERM),
-                Int(ENOSPC),
-                Int(EROFS),
-                Int(EMFILE),
-                Int(ENFILE),
-            ]
-            if nonCorruptionPOSIX.contains(nsError.code) {
-                return false
-            }
-        }
-        if let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? Error,
-           !shouldRecoverByBackingUpFile(after: underlying) {
-            return false
-        }
-        return true
+        return false
     }
 
     private func preserveCorruptRecoveryFile(at fileURL: URL) throws -> URL {

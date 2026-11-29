@@ -25,19 +25,31 @@ struct SelectorPresentationModeOption: Equatable, Identifiable, Sendable {
 
 struct SelectorPresentationModePicker: View {
     @Binding var selection: SelectorPresentationMode
+    var isPreviewLocked: Bool = false
+    var previewBadgeText: String? = nil
+    var onRequestUnlock: (() -> Void)? = nil
+
     @Environment(\.colorSchemeContrast) private var contrast
     @FocusState private var focusedMode: SelectorPresentationMode?
 
     var body: some View {
         HStack(spacing: 12) {
             ForEach(SelectorPresentationModeOption.all) { option in
+                let isLocked = option.mode == .preview && isPreviewLocked
+                let badgeText = option.mode == .preview ? previewBadgeText : nil
                 SelectorPresentationModeCard(
                     option: option,
-                    isSelected: selection == option.mode,
+                    isSelected: !isLocked && selection == option.mode,
+                    isLocked: isLocked,
+                    badgeText: badgeText,
                     isFocused: focusedMode == option.mode,
                     increasedContrast: contrast == .increased
                 ) {
-                    selection = option.mode
+                    if isLocked {
+                        onRequestUnlock?()
+                    } else {
+                        selection = option.mode
+                    }
                 }
                 .focused($focusedMode, equals: option.mode)
             }
@@ -48,6 +60,11 @@ struct SelectorPresentationModePicker: View {
             return .handled
         }
         .onKeyPress(.rightArrow) {
+            if isPreviewLocked {
+                focusedMode = .preview
+                onRequestUnlock?()
+                return .handled
+            }
             selection = .preview
             focusedMode = .preview
             return .handled
@@ -61,6 +78,8 @@ struct SelectorPresentationModePicker: View {
 private struct SelectorPresentationModeCard: View {
     let option: SelectorPresentationModeOption
     let isSelected: Bool
+    let isLocked: Bool
+    let badgeText: String?
     let isFocused: Bool
     let increasedContrast: Bool
     let action: () -> Void
@@ -77,11 +96,23 @@ private struct SelectorPresentationModeCard: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 152)
 
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
                     Text(LocalizedStringKey(option.title))
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(isSelected ? SettingsPalette.primary : SettingsPalette.secondary)
                         .lineLimit(1)
+                    if let badgeText, !badgeText.isEmpty {
+                        Text(badgeText)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(isLocked ? SettingsPalette.secondary : SettingsPalette.tertiary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(SettingsPalette.window, in: Capsule())
+                            .overlay {
+                                Capsule().stroke(SettingsPalette.border, lineWidth: 1)
+                            }
+                            .lineLimit(1)
+                    }
                     Spacer(minLength: 4)
                     selectionIndicator
                 }
@@ -102,6 +133,7 @@ private struct SelectorPresentationModeCard: View {
         .onHover { isHovered = $0 }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(LocalizedStringKey(option.title))
+        .accessibilityHint(isLocked ? Text(LocalizedStringKey("license.card.lockedHint")) : Text(""))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
         .accessibilityIdentifier(option.accessibilityIdentifier)
     }
@@ -126,23 +158,32 @@ private struct SelectorPresentationModeCard: View {
         isSelected && increasedContrast ? 1.5 : 1
     }
 
+    @ViewBuilder
     private var selectionIndicator: some View {
-        ZStack {
-            Circle()
-                .fill(isSelected ? SettingsPalette.action : .clear)
-            Circle()
-                .stroke(
-                    isSelected ? SettingsPalette.action : SettingsPalette.borderStrong,
-                    lineWidth: 1.25
-                )
-            if isSelected {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 8.5, weight: .bold))
-                    .foregroundStyle(SettingsPalette.actionText)
+        if isLocked {
+            Image(systemName: "lock.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(SettingsPalette.tertiary)
+                .frame(width: 16, height: 16)
+                .accessibilityHidden(true)
+        } else {
+            ZStack {
+                Circle()
+                    .fill(isSelected ? SettingsPalette.action : .clear)
+                Circle()
+                    .stroke(
+                        isSelected ? SettingsPalette.action : SettingsPalette.borderStrong,
+                        lineWidth: 1.25
+                    )
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(SettingsPalette.actionText)
+                }
             }
+            .frame(width: 16, height: 16)
+            .accessibilityHidden(true)
         }
-        .frame(width: 16, height: 16)
-        .accessibilityHidden(true)
     }
 }
 

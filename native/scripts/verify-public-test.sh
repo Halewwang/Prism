@@ -73,15 +73,15 @@ if [[ -n "$dmg" ]]; then
   mounted=false
   cleanup() {
     if [[ "$mounted" == true ]]; then
-      hdiutil detach "$mount_root" -quiet || true
+      hdiutil detach "$mount_root" -quiet || hdiutil detach -force "$mount_root" -quiet || true
     fi
     rmdir "$mount_root" || true
   }
   trap cleanup EXIT
-  hdiutil attach "$dmg" -readonly -nobrowse -mountpoint "$mount_root" >/dev/null
   mounted=true
+  hdiutil attach "$dmg" -readonly -nobrowse -mountpoint "$mount_root" >/dev/null
   verify_app "$mount_root/Prism.app"
-  python3 -B "$script_dir/verify-dmg-layout.py" "$mount_root"
+  PYTHONOPTIMIZE="" python3 -B "$script_dir/verify-dmg-layout.py" "$mount_root"
 fi
 
 print "Public test verification passed for Prism $expected_version ($expected_build)."

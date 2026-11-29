@@ -28,6 +28,6 @@ release/
 
 # User data
 dev-user-data/
-native/PrismNative.xcodeproj/
+native/*.xcodeproj/
 native/build/
 native/.build/

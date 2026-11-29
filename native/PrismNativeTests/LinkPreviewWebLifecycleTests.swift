@@ -167,6 +167,38 @@ struct LinkPreviewWebLifecycleTests {
         #expect(responses == [.cancel])
     }
 
+    @Test func scriptDialogsAlwaysAttributeOriginTruncateMessagesAndBlockLoops() {
+        _ = NSApplication.shared
+        let model = makeModel()
+        defer { model.stop() }
+
+        // Blank/opaque origin never produces an empty title
+        let emptyHostTitle = LinkPreviewJavaScriptDialogPolicy.attributedTitle(frameHost: "", pageHost: "example.com")
+        #expect(!emptyHostTitle.isEmpty)
+        #expect(emptyHostTitle.contains("example.com"))
+        let unknownHostTitle = LinkPreviewJavaScriptDialogPolicy.attributedTitle(frameHost: "   ", pageHost: nil)
+        #expect(!unknownHostTitle.isEmpty)
+        #expect(LinkPreviewJavaScriptDialogPolicy.isOpaqueOrigin(frameHost: ""))
+
+        // Oversized dialog messages are truncated
+        let longMessage = String(repeating: "A", count: 1200)
+        let truncated = LinkPreviewJavaScriptDialogPolicy.truncated(longMessage, maxLength: LinkPreviewJavaScriptDialogPolicy.maxMessageLength)
+        #expect(truncated.count == LinkPreviewJavaScriptDialogPolicy.maxMessageLength)
+        #expect(truncated.hasSuffix("…"))
+
+        // Repeated dialogs cap at maxDialogsPerNavigation and surface a non-blocking banner
+        let start = Date(timeIntervalSince1970: 1_764_300_000)
+        #expect(model.allowNextScriptDialog(now: start))
+        #expect(model.allowNextScriptDialog(now: start.addingTimeInterval(5)))
+        let secondAlert = model.makeScriptAlert(frameHost: "evil.example", message: longMessage)
+        #expect(secondAlert.showsSuppressionButton)
+        #expect(secondAlert.messageText.contains("evil.example"))
+        #expect(secondAlert.informativeText.count == LinkPreviewJavaScriptDialogPolicy.maxMessageLength)
+        #expect(model.allowNextScriptDialog(now: start.addingTimeInterval(10)))
+        #expect(!model.allowNextScriptDialog(now: start.addingTimeInterval(15)))
+        #expect(model.errorMessage != nil)
+    }
+
     private func makeModel() -> LinkPreviewWebModel {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()

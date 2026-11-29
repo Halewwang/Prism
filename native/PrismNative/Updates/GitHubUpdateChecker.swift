@@ -41,7 +41,9 @@ final class GitHubUpdateChecker: UpdateChecking {
     }
 
     func showUpdate(_ installer: GitHubPublishedInstaller) {
-        if let window = updateWindow, window.window?.isVisible == true {
+        if let window = updateWindow,
+           window.window?.isVisible == true || window.window?.isMiniaturized == true {
+            window.window?.deminiaturize(nil)
             window.present()
             return
         }
@@ -172,7 +174,14 @@ final class GitHubUpdateChecker: UpdateChecking {
             } catch {
                 result = .failed(.network)
             }
-            defaults.set(Date(), forKey: Self.lastCheckKey)
+            // Only advance the 24-hour check timestamp when GitHub was actually reached,
+            // so a transient offline wake/boot failure does not suppress checks for a full day.
+            switch result {
+            case .current, .available:
+                defaults.set(Date(), forKey: Self.lastCheckKey)
+            case .checking, .failed:
+                break
+            }
             let wasManual = manualCheckRequested
             manualCheckRequested = false
             check = nil

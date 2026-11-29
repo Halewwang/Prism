@@ -31,7 +31,7 @@ enum SelectorPalette {
         dark: rgb(44, 44, 46)
     )
     static let selectedNSColor = dynamic(
-        light: rgb(238, 238, 238),
+        light: rgb(232, 232, 235),
         dark: rgb(58, 58, 60)
     )
     static let borderNSColor = dynamic(
@@ -39,7 +39,7 @@ enum SelectorPalette {
         dark: rgb(122, 122, 126)
     )
     static let selectionBorderNSColor = dynamic(
-        light: rgb(225, 225, 225),
+        light: rgb(184, 184, 190),
         dark: rgb(209, 209, 214)
     )
     static let highContrastBorderNSColor = dynamic(

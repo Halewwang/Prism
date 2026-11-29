@@ -27,7 +27,7 @@ struct AppStartupPhaseTests {
         #expect(fixture.environment.startupPhase == expected)
     }
 
-    @Test func settingsLoadFailureFallsBackToOnboardingAndKeepsTheWarning() async {
+    @Test func settingsLoadFailureEntersRecoveryAndKeepsTheWarning() async {
         let fixture = StartupPhaseFixture(
             onboardingCompleted: true,
             settingsLoadFails: true
@@ -35,7 +35,7 @@ struct AppStartupPhaseTests {
 
         #expect(await fixture.restore())
 
-        #expect(fixture.environment.startupPhase == .onboarding)
+        #expect(fixture.environment.startupPhase == .recovery)
         #expect(fixture.environment.persistenceWarnings.contains(.settingsNotSaved))
     }
 

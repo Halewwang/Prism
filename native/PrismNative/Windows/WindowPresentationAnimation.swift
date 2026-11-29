@@ -37,8 +37,8 @@ enum WindowPresentationAnimation {
             }
         }
 
-        orderFront()
         window.alphaValue = 0
+        orderFront()
         NSAnimationContext.runAnimationGroup { context in
             context.duration = duration
             context.timingFunction = timing

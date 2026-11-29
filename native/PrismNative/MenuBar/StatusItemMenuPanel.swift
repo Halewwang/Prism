@@ -414,6 +414,9 @@ final class StatusItemMenuPanel: NSObject {
 
     private func refresh(selectInitialItem: Bool = true) {
         guard isPresented else { return }
+        if let submenuParent = activeSubmenuParentItem, !canOpenSubmenu(submenuParent) {
+            dismissSubmenu()
+        }
         let hadButtonFocus = buttons.values.contains { panel.firstResponder === $0 }
         var items: [NSMenuItem] = []
         for item in menu.items where !item.isHidden {

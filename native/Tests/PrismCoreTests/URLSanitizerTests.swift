@@ -47,7 +47,9 @@ import Testing
 
     let sanitized = URLSanitizer.default.sanitize(input)
 
-    #expect(sanitized?.absoluteString == "custom://user:pass@example.com:8080/doc")
+    #expect(sanitized?.absoluteString == "custom://example.com:8080/doc")
+    #expect(sanitized?.user == nil)
+    #expect(sanitized?.password == nil)
 }
 
 @Test func sanitizerRemovesHTTPUserInfoBeforeHistoryCanPersistOrReplayIt() {
@@ -151,4 +153,29 @@ func sanitizerRemovesEveryCaseInsensitiveExactSensitiveName(_ name: String) {
     let sanitized = URLSanitizer.default.sanitize(input)
 
     #expect(sanitized?.absoluteString == "https://example.com/doc?safe=keep&safe=keep&safe=one%26token%3Dvalue")
+}
+
+@Test func sanitizerRemovesSemicolonBracketDotDigitConcatenatedAndMatrixSecrets() {
+    let input = URL(
+        string: "https://example.com/app;jsessionid=SECRET123/doc?safe=1;token=SECRET&auth.token=SECRET&user[password]=SECRET&token1=SECRET&accesstoken=SECRET&sig=SECRET&sid=SECRET&otp=123456&nonce=abc&keep=ok"
+    )!
+
+    let sanitized = URLSanitizer.default.sanitize(input)
+
+    #expect(sanitized?.absoluteString == "https://example.com/app/doc?safe=1&keep=ok")
+}
+
+@Test func sanitizerRecursivelySanitizesNestedRedirectURLsAndStripsNonHTTPCredentials() {
+    let nested = URL(
+        string: "https://sso.example.com/login?redirect=https%3A%2F%2Fapp.example.com%2Fcb%3Faccess_token%3DTOPSECRET%26page%3D2&view=compact"
+    )!
+    let sanitizedNested = URLSanitizer.default.sanitize(nested)
+    #expect(sanitizedNested != nil)
+    #expect(!(sanitizedNested?.absoluteString.contains("TOPSECRET") ?? true))
+    #expect(sanitizedNested?.absoluteString.contains("page%3D2") == true)
+    #expect(sanitizedNested?.absoluteString.contains("view=compact") == true)
+
+    let ftp = URL(string: "ftp://alice:hunter2@files.example.com/report.pdf")!
+    let sanitizedFTP = URLSanitizer.default.sanitize(ftp)
+    #expect(sanitizedFTP?.absoluteString == "ftp://files.example.com/report.pdf")
 }

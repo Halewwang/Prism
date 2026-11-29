@@ -3,8 +3,10 @@ import { Header } from './components/Header';
 import { Hero } from './components/Hero';
 import { Features } from './components/Features';
 import { NewFeatures } from './components/NewFeatures';
+import { Pricing } from './components/Pricing';
 import { PublicTest } from './components/PublicTest';
 import { Footer } from './components/Footer';
+import { pricing } from './pricing';
 
 function App() {
   return (
@@ -18,6 +20,7 @@ function App() {
             <Features />
             <NewFeatures />
           </div>
+          {pricing.enabled ? <Pricing /> : null}
           <PublicTest />
         </main>
         <Footer />

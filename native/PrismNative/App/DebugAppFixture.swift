@@ -226,10 +226,13 @@ struct DebugAppFixture {
         for rule in Self.rules(for: variant, browsers: Array(browsers.prefix(3))) {
             try? ruleRepository.upsert(rule)
         }
+        let hasExplicitLicenseStateArg = ProcessInfo.processInfo.arguments.contains("--license-state")
         let environment = AppEnvironment(
             route: .history,
             unmatchedBehavior: .alwaysAsk,
             updateChecker: DisabledUpdateChecker(),
+            licenseManager: Self.licenseManager(arguments: ProcessInfo.processInfo.arguments),
+            paywallEnabled: hasExplicitLicenseStateArg || PrismLicenseTrust.isPaywallEnabled,
             ruleRepository: ruleRepository,
             historyRepository: historyRepository,
             browserPreferenceRepository: browserPreferences,
@@ -309,6 +312,36 @@ struct DebugAppFixture {
             iconProvider: DebugAppIconProvider()
         )
         return DebugAppFixture(composition: composition, recorder: recorder)
+    }
+
+    private static func licenseManager(arguments: [String]) -> any LicenseManaging {
+        guard let index = arguments.firstIndex(of: "--license-state"),
+              arguments.indices.contains(index + 1)
+        else {
+            return StaticLicenseManager(state: .free)
+        }
+        switch arguments[index + 1].lowercased() {
+        case "pro":
+            return StaticLicenseManager(
+                state: .pro(
+                    maskedCode: "PRISM-****-****-****-DEMO",
+                    activatedAt: Date(),
+                    activeDevices: 1,
+                    maxDevices: PrismLicenseTrust.defaultMaxDevices
+                )
+            )
+        case "trial":
+            return StaticLicenseManager(
+                state: .trial(
+                    expiresAt: Date().addingTimeInterval(5 * 86_400),
+                    remainingDays: 5
+                )
+            )
+        case "expired":
+            return StaticLicenseManager(state: .trialExpired)
+        default:
+            return StaticLicenseManager(state: .free)
+        }
     }
 
     private static func initialHandlers(for variant: DebugAppFixtureVariant) -> [String: String] {

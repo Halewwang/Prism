@@ -86,13 +86,21 @@ final class LinkPreviewPanel: NSPanel {
             if current is WKWebView { return false }
             view = current.superview
         }
-        if frame.width < LinkPreviewMetrics.compactBreakpoint, firstResponder === contentView {
+        if firstResponder === contentView {
             let navigation: LinkPreviewBrowserNavigationAction?
-            switch event.keyCode {
-            case 126: navigation = .previous
-            case 125: navigation = .next
-            case 36, 76: navigation = .activate
-            default: navigation = nil
+            if frame.width < LinkPreviewMetrics.compactBreakpoint {
+                switch event.keyCode {
+                case 126: navigation = .previous
+                case 125: navigation = .next
+                case 36, 76: navigation = .activate
+                default: navigation = nil
+                }
+            } else {
+                switch event.keyCode {
+                case 123: navigation = .previous
+                case 124: navigation = .next
+                default: navigation = nil
+                }
             }
             if let navigation { return initialBrowserNavigationAction?(navigation) ?? false }
         }
@@ -150,7 +158,8 @@ final class LinkPreviewPanel: NSPanel {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if handlePageZoomEvent(event) { return true }
-        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        if modifiers == .command,
            event.charactersIgnoringModifiers?.lowercased() == "w" {
             performClose(nil)
             return true

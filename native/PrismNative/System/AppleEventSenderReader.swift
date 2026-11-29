@@ -1,5 +1,7 @@
 import AppKit
 import Carbon
+import Darwin
+import Security
 
 @MainActor
 protocol AppleEventSenderPIDDescriptorReading {
@@ -32,11 +34,34 @@ enum AppleEventSenderReader {
     }
 
     static func copySenderPID(from event: NSAppleEventDescriptor) -> Int32? {
+        if let auditDescriptor = event.attributeDescriptor(forKeyword: AEKeyword(keySenderAuditTokenAttr)),
+           let verifiedPID = verifiedPID(fromAuditTokenData: auditDescriptor.data) {
+            return verifiedPID
+        }
         if let attribute = event.attributeDescriptor(forKeyword: AEKeyword(keySenderPIDAttr)),
            let pid = pid(from: attribute) {
             return pid
         }
         return copySenderPID(from: CurrentAppleEventDescriptor(event: event))
+    }
+
+    /// Validates a kernel-stamped `audit_token_t` against the live process table via
+    /// `SecCodeCopyGuestWithAttributes` (`kSecGuestAttributeAudit`) so exited/reused PIDs fail closed.
+    static func verifiedPID(fromAuditTokenData data: Data) -> Int32? {
+        guard data.count == MemoryLayout<audit_token_t>.size else { return nil }
+        let token = data.withUnsafeBytes { raw in
+            raw.loadUnaligned(as: audit_token_t.self)
+        }
+        let pid = Int32(bitPattern: token.val.5)
+        guard pid > 0 else { return nil }
+        var guestCode: SecCode?
+        let attributes: [CFString: Any] = [kSecGuestAttributeAudit: data as CFData]
+        guard SecCodeCopyGuestWithAttributes(nil, attributes as CFDictionary, [], &guestCode) == errSecSuccess,
+              guestCode != nil
+        else {
+            return nil
+        }
+        return pid
     }
 
     /// Real `GURL` events report `keySenderPIDAttr` as `typeUInt32`. Coercion matches that value;
@@ -102,11 +127,12 @@ enum AppleEventSenderPIDDecoder {
         }
         if descriptorType == DescType(typeKernelProcessID),
            let data,
-           data.count == MemoryLayout<UInt32>.size {
+           data.count == MemoryLayout<Int32>.size {
+            // typeKernelProcessID ('kpid') stores pid_t in native host byte order.
             let value = data.withUnsafeBytes { raw in
-                UInt32(bigEndian: raw.loadUnaligned(as: UInt32.self))
+                raw.loadUnaligned(as: Int32.self)
             }
-            guard value > 0, value <= UInt32(Int32.max) else { return .wrongType }
+            guard value > 0 else { return .wrongType }
             return .signedInteger(Int64(value))
         }
         let isProcessID = descriptorType == DescType(typeSInt32)
@@ -118,10 +144,31 @@ enum AppleEventSenderPIDDecoder {
 }
 
 enum CarbonAppleEventSender {
+    @MainActor
     static func currentSenderPID() -> Int32? {
         var event = AppleEvent(descriptorType: typeNull, dataHandle: nil)
         guard AEGetTheCurrentEvent(&event) == noErr else { return nil }
         defer { AEDisposeDesc(&event) }
+
+        var auditToken = audit_token_t()
+        var auditType: DescType = 0
+        var auditSize = 0
+        let auditStatus = AEGetAttributePtr(
+            &event,
+            AEKeyword(keySenderAuditTokenAttr),
+            DescType(typeAuditToken),
+            &auditType,
+            &auditToken,
+            MemoryLayout<audit_token_t>.size,
+            &auditSize
+        )
+        if auditStatus == noErr, auditSize == MemoryLayout<audit_token_t>.size {
+            let tokenData = withUnsafeBytes(of: &auditToken) { Data($0) }
+            if let verifiedPID = AppleEventSenderReader.verifiedPID(fromAuditTokenData: tokenData) {
+                return verifiedPID
+            }
+            return nil
+        }
 
         var pid: Int32 = 0
         var actualType: DescType = 0

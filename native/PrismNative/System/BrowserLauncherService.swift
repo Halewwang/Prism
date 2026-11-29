@@ -31,6 +31,9 @@ final class BrowserLauncherService: BrowserLaunching {
     }
 
     func open(_ url: URL, with browser: BrowserDescriptor) async throws -> BrowserLaunchResult {
+        guard Self.isLaunchableURL(url), !Self.isSelfBrowser(browser) else {
+            throw BrowserLaunchError.rejected
+        }
         guard browser.availability == .available,
               browser.applicationURL.isFileURL,
               FileManager.default.fileExists(atPath: browser.applicationURL.path),
@@ -46,7 +49,7 @@ final class BrowserLauncherService: BrowserLaunching {
                 }
                 try await workspace.openApplication(
                     at: browser.applicationURL,
-                    arguments: ["--profile-directory=\(profile.directoryName)", url.absoluteString]
+                    arguments: ["--profile-directory=\(profile.directoryName)", "--", url.absoluteString]
                 )
             } else {
                 try await workspace.open(url, with: browser.applicationURL)
@@ -65,5 +68,33 @@ final class BrowserLauncherService: BrowserLaunching {
         } catch {
             throw BrowserLaunchError.system(error)
         }
+    }
+
+    private static func isLaunchableURL(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased() else { return false }
+        if scheme == "http" || scheme == "https" {
+            return !(url.host ?? "").isEmpty
+        }
+        if scheme == "file", url.isFileURL {
+            let resolved = url.resolvingSymlinksInPath().standardizedFileURL
+            let ext = resolved.pathExtension.lowercased()
+            guard ext == "html" || ext == "htm" else { return false }
+            let values = try? resolved.resourceValues(forKeys: [.isRegularFileKey])
+            return values?.isRegularFile == true
+        }
+        return false
+    }
+
+    private static func isSelfBrowser(_ browser: BrowserDescriptor) -> Bool {
+        let lowerBundle = browser.bundleIdentifier.lowercased()
+        if lowerBundle == "com.prism" || lowerBundle.hasPrefix("com.prism.") {
+            return true
+        }
+        if let mainID = Bundle.main.bundleIdentifier?.lowercased(), lowerBundle == mainID {
+            return true
+        }
+        let mainURL = Bundle.main.bundleURL.resolvingSymlinksInPath().standardizedFileURL
+        let targetURL = browser.applicationURL.resolvingSymlinksInPath().standardizedFileURL
+        return targetURL == mainURL
     }
 }

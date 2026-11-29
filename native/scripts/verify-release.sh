@@ -20,6 +20,7 @@ verify_app() {
   local candidate="$1"
   local plist="$candidate/Contents/Info.plist"
   local executable="$candidate/Contents/MacOS/Prism"
+  local helper="$candidate/Contents/Helpers/PrismUpdateInstaller"
 
   [[ -f "$plist" && -x "$executable" ]] || {
     print -u2 "invalid Prism app bundle: $candidate"
@@ -34,10 +35,24 @@ verify_app() {
     fi
   done < <(find "$candidate/Contents" -type f -print0)
 
+  [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" == "com.prism.app" ]]
   [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" == "$expected_version" ]]
   [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")" == "$expected_build" ]]
+
+  local sparkle_key
+  sparkle_key="$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$plist" 2>/dev/null || true)"
+  python3 - "$sparkle_key" <<'PY'
+import base64, sys
+raw = base64.b64decode(sys.argv[1].strip(), validate=True)
+if len(raw) != 32:
+    raise SystemExit("SUPublicEDKey in Info.plist must be a valid 32-byte Base64 Ed25519 key")
+PY
+
   codesign --verify --deep --strict --verbose=2 "$candidate"
   codesign -d --verbose=4 "$candidate" 2>&1 | grep -q 'flags=.*runtime'
+  if [[ -x "$helper" ]]; then
+    codesign -d --verbose=4 "$helper" 2>&1 | grep -q 'flags=.*runtime'
+  fi
   spctl --assess --type execute --verbose=4 "$candidate"
   xcrun stapler validate "$candidate"
 }
@@ -57,20 +72,19 @@ if [[ -n "$dmg" ]]; then
   mounted=false
   cleanup() {
     if [[ "$mounted" == true ]]; then
-      hdiutil detach "$mount_root" -quiet || true
+      hdiutil detach "$mount_root" -quiet || hdiutil detach -force "$mount_root" -quiet || true
     fi
     rmdir "$mount_root" || true
   }
   trap cleanup EXIT
-  hdiutil attach "$dmg" -readonly -nobrowse -mountpoint "$mount_root" >/dev/null
   mounted=true
+  hdiutil attach "$dmg" -readonly -nobrowse -mountpoint "$mount_root" >/dev/null
 
-  mounted_apps=("${(@f)$(find "$mount_root" -maxdepth 2 -name Prism.app -type d -print)}")
-  (( ${#mounted_apps} == 1 )) || {
-    print -u2 "DMG must contain exactly one Prism.app"
+  [[ -d "$mount_root/Prism.app" ]] || {
+    print -u2 "DMG must contain Prism.app at root"
     exit 65
   }
-  verify_app "$mounted_apps[1]"
+  verify_app "$mount_root/Prism.app"
 fi
 
 print "Release verification passed for Prism $expected_version ($expected_build)."

@@ -134,7 +134,11 @@ final class ProductionAppComposition {
             previewPanelController: LinkPreviewPanelController(positionMode: { [weak environment] in
                 environment?.settings.linkPreviewPositionMode ?? .followMouse
             }),
-            previewEnabled: { [weak environment] in environment?.settings.selectorPresentationMode == .preview },
+            previewEnabled: { [weak environment] in
+                guard let environment else { return false }
+                environment.licenseManager.refreshExpirationIfNeeded()
+                return environment.effectiveSelectorPresentationMode == .preview
+            },
             contentProvider: sessions,
             makeLocalFileSession: { url, id, onFinish in
                 sessions.makeLocalFileSession(url: url, requestID: id, browserLauncher: browserLauncher, onFinish: onFinish)
@@ -393,6 +397,7 @@ final class ProductionAppComposition {
             route: .history,
             unmatchedBehavior: .alwaysAsk,
             updateChecker: UpdateCheckerFactory.makeIfConfigured(),
+            licenseManager: LicenseManager(),
             ruleRepository: repositories.rules,
             historyRepository: repositories.history,
             browserPreferenceRepository: repositories.browsers,

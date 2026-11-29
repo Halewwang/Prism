@@ -388,7 +388,11 @@ private struct WorkspacePickerKeyboardMonitor: NSViewRepresentable {
 
         private func handle(_ event: NSEvent) -> Bool {
             guard presentation?.wrappedValue == true,
-                  ownerView?.window != nil,
+                  let ownerWindow = ownerView?.window,
+                  let eventWindow = event.window,
+                  eventWindow === ownerWindow
+                      || eventWindow.parent === ownerWindow
+                      || ownerWindow.childWindows?.contains(where: { $0 === eventWindow }) == true,
                   event.modifierFlags.intersection([.command, .control, .option]).isEmpty
             else { return false }
 

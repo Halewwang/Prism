@@ -5,6 +5,11 @@ import PrismCore
 protocol ApplicationActivationObserving: AnyObject {
     func observeActivations(_ handler: @escaping @MainActor @Sendable (SourceApplication?) -> Void) -> NSObjectProtocol
     func removeObserver(_ observer: NSObjectProtocol)
+    func initialFrontmostApplication() -> SourceApplication?
+}
+
+extension ApplicationActivationObserving {
+    func initialFrontmostApplication() -> SourceApplication? { nil }
 }
 
 @MainActor
@@ -20,6 +25,9 @@ final class ApplicationActivationTracker {
     ) {
         self.observer = observer
         self.prismBundleIdentifier = prismBundleIdentifier
+        if let initial = observer.initialFrontmostApplication() {
+            recordActivation(initial)
+        }
         observerToken = observer.observeActivations { [weak self] application in
             self?.recordActivation(application)
         }
@@ -38,7 +46,7 @@ final class ApplicationActivationTracker {
     private func recordActivation(_ application: SourceApplication?) {
         guard let application,
               let bundleIdentifier = usableActivationBundleIdentifier(application.bundleIdentifier),
-              bundleIdentifier != prismBundleIdentifier
+              !SourceBundleIdentity.matches(bundleIdentifier, prismBundleIdentifier)
         else {
             return
         }
@@ -64,26 +72,19 @@ private final class WorkspaceApplicationActivationObserver: ApplicationActivatio
         self.notificationCenter = notificationCenter
     }
 
+    func initialFrontmostApplication() -> SourceApplication? {
+        Self.sourceApplication(from: workspace.frontmostApplication)
+    }
+
     func observeActivations(_ handler: @escaping @MainActor @Sendable (SourceApplication?) -> Void) -> NSObjectProtocol {
         notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification,
             object: workspace,
             queue: .main
         ) { [handler] notification in
-            let source: SourceApplication?
-            if let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication {
-                let bundleIdentifier = application.bundleIdentifier
-                let displayName = application.localizedName ?? bundleIdentifier ?? "Unknown"
-                source = SourceApplication(
-                    bundleIdentifier: bundleIdentifier,
-                    displayName: displayName,
-                    confidence: .unknown
-                )
-            } else {
-                source = nil
-            }
-
-            Task { @MainActor in
+            let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            let source = Self.sourceApplication(from: application)
+            MainActor.assumeIsolated {
                 handler(source)
             }
         }
@@ -91,6 +92,17 @@ private final class WorkspaceApplicationActivationObserver: ApplicationActivatio
 
     func removeObserver(_ observer: NSObjectProtocol) {
         notificationCenter.removeObserver(observer)
+    }
+
+    private static func sourceApplication(from application: NSRunningApplication?) -> SourceApplication? {
+        guard let application else { return nil }
+        let bundleIdentifier = application.bundleIdentifier
+        let displayName = application.localizedName ?? bundleIdentifier ?? "Unknown"
+        return SourceApplication(
+            bundleIdentifier: bundleIdentifier,
+            displayName: displayName,
+            confidence: .unknown
+        )
     }
 }
 

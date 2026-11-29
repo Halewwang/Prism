@@ -44,11 +44,28 @@ protocol UpdateInstallerOperations: Sendable {
     func parentState(_ expected: InstallerParentIdentity) -> InstallerParentState
     func copyApplication(from: URL, to: URL) throws
     func moveItem(from: URL, to: URL) throws
+    func swapApplication(stageURL: URL, targetURL: URL, backupURL: URL, onBackupCreated: () -> Void) throws
+    func restoreBackup(backupURL: URL, targetURL: URL, replacementMade: Bool) throws
     func launch(_ url: URL) async throws
     func signalReady(_ plan: UpdateInstallationPlan) throws
     func isCancelled(_ plan: UpdateInstallationPlan) -> Bool
     func isCommitted(_ plan: UpdateInstallationPlan) -> Bool
     func writeReceipt(_ receipt: UpdateInstallationReceipt, plan: UpdateInstallationPlan) throws
+}
+
+extension UpdateInstallerOperations {
+    func swapApplication(stageURL: URL, targetURL: URL, backupURL: URL, onBackupCreated: () -> Void) throws {
+        try moveItem(from: targetURL, to: backupURL)
+        onBackupCreated()
+        try moveItem(from: stageURL, to: targetURL)
+    }
+
+    func restoreBackup(backupURL: URL, targetURL: URL, replacementMade: Bool) throws {
+        if replacementMade {
+            try FileManager.default.removeItem(at: targetURL)
+        }
+        try moveItem(from: backupURL, to: targetURL)
+    }
 }
 
 enum UpdateInstallationError: Error, LocalizedError {
@@ -97,11 +114,14 @@ struct UpdateInstallerEngine: Sendable {
             try operations.validateApplication(plan.targetURL, expectedVersion: nil)
             try operations.validateApplication(plan.applicationURL, expectedVersion: plan.version)
             guard !operations.isCancelled(plan) else { throw InstallerCancellation() }
-            guard !files.fileExists(atPath: plan.stageURL.path), !files.fileExists(atPath: plan.backupURL.path) else { throw UpdateInstallationError.unsafePath }
+            guard !InstallerSystem.pathExistsIncludingSymlink(plan.stageURL.path),
+                  !InstallerSystem.pathExistsIncludingSymlink(plan.backupURL.path) else { throw UpdateInstallationError.unsafePath }
             stageOwned = true
             try operations.copyApplication(from: plan.applicationURL, to: plan.stageURL)
             try operations.validateApplication(plan.stageURL, expectedVersion: plan.version)
             try validatePaths(plan)
+            let stageIdentity = try directoryIdentity(plan.stageURL)
+            let stageFingerprint = try operations.applicationFingerprint(plan.stageURL)
             try operations.signalReady(plan)
 
             let deadline = Date().addingTimeInterval(waitTimeout)
@@ -118,23 +138,27 @@ struct UpdateInstallerEngine: Sendable {
                 break
             }
             guard operations.isCommitted(plan) else { throw InstallerCancellation() }
-            guard try directoryIdentity(plan.targetURL) == targetIdentity else { throw UpdateInstallationError.unsafePath }
-            // Recheck after waiting so a changed target or symlink cannot reuse
+            guard try directoryIdentity(plan.targetURL) == targetIdentity,
+                  try directoryIdentity(plan.stageURL) == stageIdentity else { throw UpdateInstallationError.unsafePath }
+            // Recheck after waiting so a changed target, stage, or symlink cannot reuse
             // earlier validation to redirect the replacement.
             try validatePaths(plan)
             try operations.validateApplication(plan.targetURL, expectedVersion: nil)
             try operations.validateApplication(plan.stageURL, expectedVersion: plan.version)
-            guard try operations.applicationFingerprint(plan.targetURL) == targetFingerprint else { throw UpdateInstallationError.invalidApplication }
+            guard try operations.applicationFingerprint(plan.targetURL) == targetFingerprint,
+                  try operations.applicationFingerprint(plan.stageURL) == stageFingerprint else { throw UpdateInstallationError.invalidApplication }
             try operations.validateUpgrade(plan.version, currentURL: plan.targetURL)
             guard !operations.isCancelled(plan) else { throw InstallerCancellation() }
+            #if PRISM_PUBLIC_TEST || DEBUG
             if plan.allowUnnotarizedPublicTestUpdate == true {
                 // The helper has independently verified the signed archive and
-                // this staged app. The exception applies only to this replacement.
-                _ = try InstallerSystem.run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", plan.stageURL.path])
+                // this staged app. Pass -s so xattr never traverses symlinks.
+                _ = try InstallerSystem.run("/usr/bin/xattr", ["-drs", "com.apple.quarantine", plan.stageURL.path])
             }
-            try operations.moveItem(from: plan.targetURL, to: plan.backupURL)
-            backupMade = true
-            try operations.moveItem(from: plan.stageURL, to: plan.targetURL)
+            #endif
+            try operations.swapApplication(stageURL: plan.stageURL, targetURL: plan.targetURL, backupURL: plan.backupURL) {
+                backupMade = true
+            }
             replacementMade = true
             try await operations.launch(plan.targetURL)
             // A successful LaunchServices request is not a functional health check.
@@ -148,8 +172,7 @@ struct UpdateInstallerEngine: Sendable {
         } catch {
             if backupMade {
                 do {
-                    if replacementMade { try files.removeItem(at: plan.targetURL) }
-                    try operations.moveItem(from: plan.backupURL, to: plan.targetURL)
+                    try operations.restoreBackup(backupURL: plan.backupURL, targetURL: plan.targetURL, replacementMade: replacementMade)
                     backupMade = false
                     try? await operations.launch(plan.targetURL)
                     receipt = result(
@@ -222,19 +245,7 @@ struct UpdateInstallerEngine: Sendable {
     }
 
     private func validateContainedLinks(in root: URL) throws {
-        let standardizedRoot = root.standardizedFileURL
-        let rootValues = try standardizedRoot.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-        guard rootValues.isDirectory == true, rootValues.isSymbolicLink != true,
-              let enumerator = FileManager.default.enumerator(at: standardizedRoot, includingPropertiesForKeys: [.isSymbolicLinkKey], options: [])
-        else { throw UpdateInstallationError.unsafePath }
-        let canonicalRoot = standardizedRoot.resolvingSymlinksInPath().path + "/"
-        for case let entry as URL in enumerator {
-            if try entry.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == true {
-                guard entry.resolvingSymlinksInPath().path.hasPrefix(canonicalRoot) else {
-                    throw UpdateInstallationError.unsafePath
-                }
-            }
-        }
+        try InstallerSystem.validateContainedLinks(in: root)
     }
 }
 

@@ -174,6 +174,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             action: #selector(openClipboardLink),
             symbol: "doc.on.clipboard"
         )
+        openClipboardLinkItem.isEnabled = false
         menu.addItem(openClipboardLinkItem)
 
         // Group 2: Workspace navigation
@@ -259,7 +260,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             : NSMenuItemBadge(string: localized("status.pausedBadge", "Paused"))
 
         openClipboardLinkItem.title = localized("status.openClipboardLink", "Open Clipboard Link")
-        refreshDynamicItemAvailability()
+        refreshDynamicItemAvailability(includeClipboard: false)
 
         historyItem.title = localized("status.history", "History")
         rulesItem.title = localized("status.rules", "Routing Rules")
@@ -272,20 +273,27 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         host.setVisible(environment.settings.showMenuBarItem || environment.startupPhase == .recovery)
     }
 
-    private func refreshDynamicItemAvailability() {
+    private func refreshDynamicItemAvailability(includeClipboard: Bool) {
         let canCheckUpdates = environment.updateChecker.canCheckForUpdates
         if checkForUpdatesItem.isEnabled != canCheckUpdates {
             checkForUpdatesItem.isEnabled = canCheckUpdates
         }
         let hasClipboardHandler = openClipboardURLAction != nil || environment.linkIntakeService != nil
-        let canOpenClipboard = hasClipboardHandler && clipboardURLProvider() != nil
+        if !hasClipboardHandler {
+            if openClipboardLinkItem.isEnabled {
+                openClipboardLinkItem.isEnabled = false
+            }
+            return
+        }
+        guard includeClipboard else { return }
+        let canOpenClipboard = clipboardURLProvider() != nil
         if openClipboardLinkItem.isEnabled != canOpenClipboard {
             openClipboardLinkItem.isEnabled = canOpenClipboard
         }
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        refreshDynamicItemAvailability()
+        refreshDynamicItemAvailability(includeClipboard: true)
     }
 
     private func observeSettings() {
@@ -323,7 +331,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     @objc private func openClipboardLink() {
         guard let url = clipboardURLProvider() else {
-            refreshDynamicItemAvailability()
+            refreshDynamicItemAvailability(includeClipboard: true)
             return
         }
         if let openClipboardURLAction {

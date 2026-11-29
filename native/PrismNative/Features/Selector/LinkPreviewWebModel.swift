@@ -5,7 +5,49 @@ import WebKit
 
 enum LinkPreviewNavigationPolicy {
     static func canOpen(_ url: URL) -> Bool {
-        ["http", "https"].contains(url.scheme?.lowercased() ?? "") && !(url.host ?? "").isEmpty
+        guard let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = url.host, !host.isEmpty,
+              url.user == nil, url.password == nil
+        else {
+            return false
+        }
+        return true
+    }
+}
+
+enum LinkPreviewJavaScriptDialogPolicy {
+    static let maxDialogsPerNavigation = 3
+    static let rapidBurstThresholdSeconds: TimeInterval = 1.0
+    static let maxRapidBurstCount = 2
+    static let maxMessageLength = 500
+    static let maxDefaultInputLength = 200
+
+    static func isOpaqueOrigin(frameHost: String) -> Bool {
+        frameHost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    static func attributedTitle(frameHost: String, pageHost: String?) -> String {
+        let trimmedFrameHost = frameHost.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedFrameHost.isEmpty {
+            return String(
+                format: String(localized: "preview.jsDialog.pageTitleFormat", defaultValue: "Webpage %@ says:"),
+                trimmedFrameHost
+            )
+        }
+        let trimmedPageHost = pageHost?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !trimmedPageHost.isEmpty {
+            return String(
+                format: String(localized: "preview.jsDialog.embeddedTitleFormat", defaultValue: "Embedded content on %@ says:"),
+                trimmedPageHost
+            )
+        }
+        return String(localized: "preview.jsDialog.unknownTitle", defaultValue: "An embedded webpage says:")
+    }
+
+    static func truncated(_ text: String, maxLength: Int) -> String {
+        guard text.count > maxLength, maxLength > 1 else { return text }
+        return String(text.prefix(maxLength - 1)) + "…"
     }
 }
 
@@ -26,6 +68,7 @@ final class LinkPreviewWebModel: NSObject, WKNavigationDelegate, WKUIDelegate {
     private(set) var progress: Double = 0
     private(set) var errorMessage: String?
     private(set) var pageScale: CGFloat = 1
+    private(set) var isSecureConnection = false
     var navigationEnabled = true
     @ObservationIgnored let webView: WKWebView
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
@@ -37,9 +80,14 @@ final class LinkPreviewWebModel: NSObject, WKNavigationDelegate, WKUIDelegate {
     @ObservationIgnored private var browserShortcutCount = 0
     @ObservationIgnored private var shortcutFrames: [String: WKFrameInfo] = [:]
     @ObservationIgnored private var scriptDialogs: [UUID: (alert: NSAlert, completion: @MainActor (NSApplication.ModalResponse) -> Void)] = [:]
+    @ObservationIgnored private var scriptDialogsSuppressedForPage = false
+    @ObservationIgnored private var scriptDialogCountForPage = 0
+    @ObservationIgnored private var rapidScriptDialogBurstCount = 0
+    @ObservationIgnored private var lastScriptDialogDismissedAt: Date?
 
     init(url: URL, configuration: WKWebViewConfiguration = WKWebViewConfiguration()) {
         currentURL = url
+        isSecureConnection = url.scheme?.lowercased() == "https"
         if configuration.applicationNameForUserAgent == nil {
             configuration.applicationNameForUserAgent = LinkPreviewBrowserIdentity.systemApplicationName
         }
@@ -67,6 +115,7 @@ final class LinkPreviewWebModel: NSObject, WKNavigationDelegate, WKUIDelegate {
             webView.observe(\.canGoForward, options: [.new]) { [weak self] _, _ in self?.scheduleUpdate() },
             webView.observe(\.isLoading, options: [.new]) { [weak self] _, _ in self?.scheduleUpdate() },
             webView.observe(\.estimatedProgress, options: [.new]) { [weak self] _, _ in self?.scheduleUpdate() },
+            webView.observe(\.hasOnlySecureContent, options: [.new]) { [weak self] _, _ in self?.scheduleUpdate() },
             webView.observe(\.pageZoom, options: [.new]) { [weak self] _, _ in self?.scheduleUpdate() },
             webView.observe(\.magnification, options: [.new]) { [weak self] _, _ in self?.scheduleUpdate() },
         ]
@@ -93,10 +142,12 @@ final class LinkPreviewWebModel: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func load(_ url: URL) {
         guard !hasStopped, navigationEnabled, LinkPreviewNavigationPolicy.canOpen(url) else { return }
+        resetScriptDialogState()
         uncommittedAddress = url
         downloadFallback = nil
         errorMessage = nil
         currentURL = url
+        isSecureConnection = url.scheme?.lowercased() == "https"
         webView.load(URLRequest(url: url))
     }
 
@@ -121,6 +172,7 @@ final class LinkPreviewWebModel: NSObject, WKNavigationDelegate, WKUIDelegate {
         hasStopped = true
         uncommittedAddress = nil
         downloadFallback = nil
+        resetScriptDialogState()
         let dialogs = scriptDialogs
         scriptDialogs.removeAll()
         for dialog in dialogs.values {
@@ -139,9 +191,13 @@ final class LinkPreviewWebModel: NSObject, WKNavigationDelegate, WKUIDelegate {
         shortcutFrames.removeAll()
         webView.configuration.userContentController.removeAllUserScripts()
         webView.configuration.userContentController.removeScriptMessageHandler(forName: LinkPreviewWebShortcuts.handlerName, contentWorld: LinkPreviewWebShortcuts.world)
+        // Load about:blank after clearing delegates to terminate timers, WebSockets, and WebAudio immediately.
+        webView.load(URLRequest(url: URL(string: "about:blank")!))
     }
 
     isolated deinit { stop() }
+
+    private static let maxTrackedShortcutFrames = 64
 
     func updateBrowserShortcuts(count: Int) {
         browserShortcutCount = min(max(0, count), 9)
@@ -150,6 +206,9 @@ final class LinkPreviewWebModel: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func registerShortcutFrame(_ frame: WKFrameInfo, documentID: String) {
         guard !hasStopped else { return }
+        if shortcutFrames[documentID] == nil, shortcutFrames.count >= Self.maxTrackedShortcutFrames {
+            return
+        }
         shortcutFrames[documentID] = frame
         updateShortcutFrame(frame, documentID: documentID)
     }
@@ -178,6 +237,11 @@ final class LinkPreviewWebModel: NSObject, WKNavigationDelegate, WKUIDelegate {
         canGoForward = webView.canGoForward
         isLoading = webView.isLoading
         progress = webView.estimatedProgress
+        if let activeURL = webView.url, LinkPreviewNavigationPolicy.canOpen(activeURL) {
+            isSecureConnection = activeURL.scheme?.lowercased() == "https" && webView.hasOnlySecureContent
+        } else {
+            isSecureConnection = currentURL.scheme?.lowercased() == "https"
+        }
         pageScale = webView.pageZoom * webView.magnification
     }
 
@@ -219,8 +283,10 @@ final class LinkPreviewWebModel: NSObject, WKNavigationDelegate, WKUIDelegate {
         } else {
             isAttachment = false
         }
-        if (!response.canShowMIMEType || isAttachment), response.isForMainFrame {
-            presentDownloadFallback(for: response.response.url, in: webView)
+        if !response.canShowMIMEType || isAttachment {
+            if response.isForMainFrame {
+                presentDownloadFallback(for: response.response.url, in: webView)
+            }
             decisionHandler(.cancel)
         } else { decisionHandler(.allow) }
     }
@@ -230,11 +296,14 @@ final class LinkPreviewWebModel: NSObject, WKNavigationDelegate, WKUIDelegate {
             uncommittedAddress = nil
             downloadFallback = LinkPreviewDownloadFallback(url: url, documentURL: webView.backForwardList.currentItem?.url)
             currentURL = url
+            isSecureConnection = url.scheme?.lowercased() == "https"
         }
         errorMessage = String(localized: "preview.download", defaultValue: "Open this link in a browser to download the file.")
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        resetScriptDialogState()
+        shortcutFrames.removeAll()
         downloadFallback = nil; errorMessage = nil; update()
     }
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { uncommittedAddress = nil; update() }
@@ -255,50 +324,161 @@ final class LinkPreviewWebModel: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        guard navigationEnabled else { return nil }
         if let url = action.request.url, LinkPreviewNavigationPolicy.canOpen(url) { webView.load(action.request) }
         return nil
     }
 
+    func webView(
+        _ webView: WKWebView,
+        requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+        initiatedByFrame frame: WKFrameInfo,
+        type: WKMediaCaptureType,
+        decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void
+    ) {
+        // Quick link previews never grant camera or microphone capture permissions.
+        decisionHandler(.deny)
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        runOpenPanelWith parameters: WKOpenPanelParameters,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping @MainActor ([URL]?) -> Void
+    ) {
+        // Quick link previews do not expose local file pickers; continue in a browser for uploads.
+        completionHandler(nil)
+    }
+
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor () -> Void) {
-        let alert = NSAlert()
-        alert.messageText = frame.securityOrigin.host
-        alert.informativeText = message
-        guard let window = webView.window else { completionHandler(); return }
-        presentJavaScriptDialog(alert, in: window) { _ in completionHandler() }
+        guard let window = webView.window, allowNextScriptDialog() else {
+            completionHandler()
+            return
+        }
+        let alert = makeScriptAlert(
+            frameHost: frame.securityOrigin.host,
+            message: message
+        )
+        presentScriptDialogWithTracking(alert, in: window) { _ in completionHandler() }
     }
 
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (Bool) -> Void) {
-        let alert = NSAlert()
-        alert.messageText = frame.securityOrigin.host
-        alert.informativeText = message
+        guard let window = webView.window, allowNextScriptDialog() else {
+            completionHandler(false)
+            return
+        }
+        let alert = makeScriptAlert(
+            frameHost: frame.securityOrigin.host,
+            message: message
+        )
         alert.addButton(withTitle: String(localized: "preview.ok", defaultValue: "OK"))
         alert.addButton(withTitle: String(localized: "selector.cancel", defaultValue: "Cancel"))
-        guard let window = webView.window else { completionHandler(false); return }
-        presentJavaScriptDialog(alert, in: window) { completionHandler($0 == .alertFirstButtonReturn) }
+        presentScriptDialogWithTracking(alert, in: window) { completionHandler($0 == .alertFirstButtonReturn) }
     }
 
     func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String,
                  defaultText: String?, initiatedByFrame frame: WKFrameInfo,
                  completionHandler: @escaping @MainActor (String?) -> Void) {
-        let alert = NSAlert()
-        alert.messageText = frame.securityOrigin.host
-        alert.informativeText = prompt
-        let input = NSTextField(string: defaultText ?? "")
+        // Never allow opaque-origin frames (data:/blob:/about:/sandbox) to present a native text input sheet.
+        if LinkPreviewJavaScriptDialogPolicy.isOpaqueOrigin(frameHost: frame.securityOrigin.host) {
+            errorMessage = String(
+                localized: "preview.jsDialog.blocked",
+                defaultValue: "Pop-up dialogs from this page were blocked. Open in a browser to continue."
+            )
+            completionHandler(nil)
+            return
+        }
+        guard let window = webView.window, allowNextScriptDialog() else {
+            completionHandler(nil)
+            return
+        }
+        let alert = makeScriptAlert(
+            frameHost: frame.securityOrigin.host,
+            message: prompt
+        )
+        let truncatedDefault = LinkPreviewJavaScriptDialogPolicy.truncated(
+            defaultText ?? "",
+            maxLength: LinkPreviewJavaScriptDialogPolicy.maxDefaultInputLength
+        )
+        let input = NSTextField(string: truncatedDefault)
         input.frame = CGRect(x: 0, y: 0, width: 260, height: 24)
         alert.accessoryView = input
         alert.addButton(withTitle: String(localized: "preview.ok", defaultValue: "OK"))
         alert.addButton(withTitle: String(localized: "selector.cancel", defaultValue: "Cancel"))
-        guard let window = webView.window else { completionHandler(nil); return }
-        presentJavaScriptDialog(alert, in: window) { completionHandler($0 == .alertFirstButtonReturn ? input.stringValue : nil) }
+        presentScriptDialogWithTracking(alert, in: window) { completionHandler($0 == .alertFirstButtonReturn ? input.stringValue : nil) }
+    }
+
+    func allowNextScriptDialog(now: Date = Date()) -> Bool {
+        guard !hasStopped, !scriptDialogsSuppressedForPage else { return false }
+        if let lastDismissed = lastScriptDialogDismissedAt,
+           now.timeIntervalSince(lastDismissed) < LinkPreviewJavaScriptDialogPolicy.rapidBurstThresholdSeconds {
+            rapidScriptDialogBurstCount += 1
+        } else {
+            rapidScriptDialogBurstCount = 0
+        }
+        if scriptDialogCountForPage >= LinkPreviewJavaScriptDialogPolicy.maxDialogsPerNavigation ||
+            rapidScriptDialogBurstCount >= LinkPreviewJavaScriptDialogPolicy.maxRapidBurstCount {
+            scriptDialogsSuppressedForPage = true
+            errorMessage = String(
+                localized: "preview.jsDialog.blocked",
+                defaultValue: "Pop-up dialogs from this page were blocked. Open in a browser to continue."
+            )
+            return false
+        }
+        scriptDialogCountForPage += 1
+        return true
+    }
+
+    func makeScriptAlert(frameHost: String, message: String) -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = LinkPreviewJavaScriptDialogPolicy.attributedTitle(
+            frameHost: frameHost,
+            pageHost: webView.url?.host ?? currentURL.host
+        )
+        alert.informativeText = LinkPreviewJavaScriptDialogPolicy.truncated(
+            message,
+            maxLength: LinkPreviewJavaScriptDialogPolicy.maxMessageLength
+        )
+        if scriptDialogCountForPage >= 2 {
+            alert.showsSuppressionButton = true
+            alert.suppressionButton?.title = String(
+                localized: "preview.jsDialog.suppressCheckbox",
+                defaultValue: "Block further dialogs from this page"
+            )
+        }
+        return alert
+    }
+
+    private func presentScriptDialogWithTracking(
+        _ alert: NSAlert,
+        in window: NSWindow,
+        completion: @escaping @MainActor (NSApplication.ModalResponse) -> Void
+    ) {
+        presentJavaScriptDialog(alert, in: window) { [weak self] response in
+            if let self {
+                self.lastScriptDialogDismissedAt = Date()
+                if alert.showsSuppressionButton, alert.suppressionButton?.state == .on {
+                    self.scriptDialogsSuppressedForPage = true
+                }
+            }
+            completion(response)
+        }
+    }
+
+    private func resetScriptDialogState() {
+        scriptDialogsSuppressedForPage = false
+        scriptDialogCountForPage = 0
+        rapidScriptDialogBurstCount = 0
+        lastScriptDialogDismissedAt = nil
     }
 
     func presentJavaScriptDialog(
         _ alert: NSAlert, in window: NSWindow,
         completion: @escaping @MainActor (NSApplication.ModalResponse) -> Void
     ) {
-        guard !hasStopped else { completion(.cancel); return }
+        guard !hasStopped, !scriptDialogsSuppressedForPage else { completion(.cancel); return }
         let id = UUID()
         scriptDialogs[id] = (alert, completion)
         alert.beginSheetModal(for: window) { [weak self] response in

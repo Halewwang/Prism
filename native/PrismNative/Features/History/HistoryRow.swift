@@ -559,7 +559,7 @@ struct HistoryRow: View {
         String(
             format: localized("Saved URL: %@. Source: %@. Target: %@. Result: %@. Time: %@."),
             urlText,
-            entry.sourceDisplayName,
+            displayedSource,
             targetText,
             localized(resultText),
             timeText

@@ -1,9 +1,12 @@
 import AppKit
+import PrismCore
 import SwiftUI
 
 @MainActor
 final class PrismAboutWindowController: NSWindowController {
     static let shared = PrismAboutWindowController()
+
+    private let hostingView: NSHostingView<PrismAboutView>
 
     private init() {
         let window = NSWindow(
@@ -15,8 +18,9 @@ final class PrismAboutWindowController: NSWindowController {
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
-        let hostingView = NSHostingView(rootView: PrismAboutView())
+        let hostingView = NSHostingView(rootView: PrismAboutView(licenseState: .free, showLicenseBadge: PrismLicenseTrust.isPaywallEnabled))
         hostingView.sizingOptions = []
+        self.hostingView = hostingView
         window.contentView = hostingView
         window.setFrame(NSRect(origin: window.frame.origin, size: NSSize(width: 666, height: 274 + WorkspaceLayout.windowControlClearance)), display: false)
         super.init(window: window)
@@ -25,7 +29,15 @@ final class PrismAboutWindowController: NSWindowController {
 
     required init?(coder: NSCoder) { nil }
 
-    func present() {
+    func present(
+        licenseManager: (any LicenseManaging)? = nil,
+        showLicenseBadge: Bool = PrismLicenseTrust.isPaywallEnabled
+    ) {
+        licenseManager?.refreshExpirationIfNeeded()
+        hostingView.rootView = PrismAboutView(
+            licenseState: licenseManager?.state ?? .free,
+            showLicenseBadge: showLicenseBadge
+        )
         if let window, !window.isVisible {
             Self.centerOnActiveScreen(window)
         }
@@ -51,10 +63,27 @@ final class PrismAboutWindowController: NSWindowController {
 }
 
 private struct PrismAboutView: View {
+    let licenseState: LicenseState
+    let showLicenseBadge: Bool
+
     private var version: String {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
         return "Prism \(version) (\(build))"
+    }
+
+    private var licenseBadgeText: String {
+        switch licenseState {
+        case .free, .trialExpired:
+            return String(localized: "license.about.free", defaultValue: "Free")
+        case let .trial(_, remainingDays):
+            return String(
+                format: String(localized: "license.badge.trialDays", defaultValue: "Trial · %lldd"),
+                Int64(remainingDays)
+            )
+        case .pro:
+            return "Pro"
+        }
     }
 
     var body: some View {
@@ -66,10 +95,23 @@ private struct PrismAboutView: View {
                     .frame(width: 64, height: 64)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("Prism")
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(SettingsPalette.secondary)
-                        .frame(height: 33, alignment: .leading)
+                    HStack(spacing: 8) {
+                        Text("Prism")
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(SettingsPalette.secondary)
+                        if showLicenseBadge {
+                            Text(licenseBadgeText)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(SettingsPalette.secondary)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(SettingsPalette.window, in: Capsule())
+                                .overlay {
+                                    Capsule().stroke(SettingsPalette.border, lineWidth: 1)
+                                }
+                        }
+                    }
+                    .frame(height: 33, alignment: .leading)
                     Text("Smart browser routing for macOS")
                         .font(.system(size: 12))
                         .foregroundStyle(SettingsPalette.muted)
@@ -77,7 +119,7 @@ private struct PrismAboutView: View {
                 }
             }
             .frame(height: 64, alignment: .leading)
-            Text("Every link opens in the right browser.\nOpen source, local first.")
+            Text("about.tagline")
                 .font(.system(size: 13))
                 .lineSpacing(6)
                 .foregroundStyle(SettingsPalette.muted)

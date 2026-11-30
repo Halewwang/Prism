@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { handleRequest, InMemorySlidingWindowRateLimiter } from "../src/app.ts";
 import { generateEd25519RawKeyPair, sha256Hex, verifyTicket } from "../src/crypto.ts";
+import { computeStandardWebhookSignature } from "../src/dodo.ts";
 import { D1LicenseStorage, InMemoryLicenseStorage } from "../src/storage.ts";
 import type { D1Database, D1PreparedStatement, D1Result, SignedLicenseTicket, WorkerEnv } from "../src/types.ts";
 
@@ -372,4 +373,109 @@ test("D1 batch license generation stays well under 50-query limit and rejects in
   for (const stmt of capturedBatches[0]) {
     assert.equal(stmt.params.length, 100);
   }
+});
+
+
+test("Dodo webhook verifies Standard Webhooks signature, syncs license key, deduplicates, and revokes on refund", async () => {
+  const webhookSecret = "whsec_dGVzdC1kb2RvLXdlYmhvb2stc2VjcmV0LTAxMjM0NTY3ODk=";
+  const h = await makeHarness({ DODO_WEBHOOK_SECRET: webhookSecret });
+  const dodoKey = "DODO-LIVE-9F3K-8M2P-4Q7W";
+
+  const sendDodoWebhook = async (webhookId: string, body: unknown, timestampOffset = 0, badSig = false) => {
+    const rawBody = JSON.stringify(body);
+    const ts = String(h.getNow() + timestampOffset);
+    const sig = badSig
+      ? "v1,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+      : await computeStandardWebhookSignature(webhookSecret, webhookId, ts, rawBody);
+    return handleRequest(
+      new Request("https://license.prism.test/v1/webhooks/dodo", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "webhook-id": webhookId,
+          "webhook-timestamp": ts,
+          "webhook-signature": sig,
+        },
+        body: rawBody,
+      }),
+      h.env,
+      h.storage,
+      h.getNow,
+      h.rateLimiter
+    );
+  };
+
+  // Invalid signature rejected
+  const badRes = await sendDodoWebhook(
+    "msg_bad_sig",
+    { type: "license_key.created", data: { id: "lic_1", key: dodoKey, payment_id: "pay_1", activations_limit: 2 } },
+    0,
+    true
+  );
+  assert.equal(badRes.status, 401);
+
+  // Stale timestamp (> 5 min) rejected
+  const staleRes = await sendDodoWebhook(
+    "msg_stale",
+    { type: "license_key.created", data: { id: "lic_1", key: dodoKey, payment_id: "pay_1", activations_limit: 2 } },
+    -400
+  );
+  assert.equal(staleRes.status, 401);
+
+  // Valid license_key.created syncs into storage
+  const createdRes = await sendDodoWebhook("msg_created_1", {
+    type: "license_key.created",
+    data: {
+      id: "lic_dodo_1",
+      key: dodoKey,
+      status: "active",
+      payment_id: "pay_dodo_1",
+      customer_id: "cus_dodo_1",
+      activations_limit: 2,
+    },
+  });
+  assert.equal(createdRes.status, 200);
+  const createdBody = (await createdRes.json()) as { ok: boolean; synced: boolean; maxDevices: number };
+  assert.equal(createdBody.ok, true);
+  assert.equal(createdBody.synced, true);
+  assert.equal(createdBody.maxDevices, 2);
+
+  // Duplicate webhook_id is idempotent
+  const dupRes = await sendDodoWebhook("msg_created_1", {
+    type: "license_key.created",
+    data: { id: "lic_dodo_1", key: dodoKey, payment_id: "pay_dodo_1", activations_limit: 2 },
+  });
+  assert.equal(dupRes.status, 200);
+  const dupBody = (await dupRes.json()) as { duplicate: boolean };
+  assert.equal(dupBody.duplicate, true);
+
+  // Buyer activates Dodo license key on Mac 1 -> receives valid Ed25519 offline ticket
+  const mac1 = await sha256Hex("dodo-buyer-mac-1");
+  const actRes = await h.send("/v1/licenses/activate", {
+    code: dodoKey,
+    deviceHash: mac1,
+    deviceName: "Buyer MacBook",
+  });
+  assert.equal(actRes.status, 200);
+  const actBody = (await actRes.json()) as { ticket: SignedLicenseTicket };
+  assert.equal(actBody.ticket.payload.kind, "lifetime");
+  assert.equal(actBody.ticket.payload.maxDevices, 2);
+  assert.equal(await verifyTicket(actBody.ticket, h.keys.publicKeyBase64), true);
+
+  // Refund webhook automatically revokes the license by payment_id
+  const refundRes = await sendDodoWebhook("msg_refund_1", {
+    type: "refund.succeeded",
+    data: { id: "ref_1", payment_id: "pay_dodo_1" },
+  });
+  assert.equal(refundRes.status, 200);
+  const refundBody = (await refundRes.json()) as { revokedCount: number };
+  assert.equal(refundBody.revokedCount, 1);
+
+  // Activation on Mac 2 is now rejected as revoked
+  const mac2 = await sha256Hex("dodo-buyer-mac-2");
+  const afterRefund = await h.send("/v1/licenses/activate", {
+    code: dodoKey,
+    deviceHash: mac2,
+  });
+  assert.equal(afterRefund.status, 403);
 });

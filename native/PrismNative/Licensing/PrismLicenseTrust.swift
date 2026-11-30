@@ -35,8 +35,8 @@ enum PrismLicenseTrust {
         return URL(string: "https://prism-license-server.halewwang.workers.dev")!
     }
 
-    /// Pricing / checkout page URL for purchasing an activation code.
-    static let purchaseURL = URL(string: "https://prismmac.vercel.app/#pricing")!
+    /// Pricing / checkout page URL for purchasing an activation code ($4.99 USD · 2 Macs via Dodo Payments).
+    static let purchaseURL = URL(string: "https://checkout.dodopayments.com/buy/pdt_0Nt2X22WlSSo5jMw3HblW?quantity=1")!
 
     static let defaultMaxDevices = 2
     static let trialDays = 7

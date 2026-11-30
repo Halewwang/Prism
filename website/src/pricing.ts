@@ -3,29 +3,30 @@ export interface CheckoutChannel {
   label: string;
   comingSoonLabel: string;
   note: string;
-  /** Replace null with your live checkout URL (e.g. 爱发电 / 面包多 / Creem / Polar). */
   url: string | null;
 }
 
+const DODO_CHECKOUT_URL = 'https://checkout.dodopayments.com/buy/pdt_0Nt2X22WlSSo5jMw3HblW?quantity=1';
+
 export const pricing = {
-  /** Keep false until custom domains and live checkout URLs are configured. */
-  enabled: false,
+  enabled: true,
+  priceDisplay: '$4.99',
   trialDays: 7,
   maxDevices: 2,
   channels: [
     {
       id: 'china',
-      label: '微信 / 支付宝购买',
+      label: '微信 / 支付宝购买（$4.99 买断）',
       comingSoonLabel: '微信 / 支付宝购买 · 即将开放',
-      note: '国内渠道 · 支付后立即获得激活码',
-      url: null,
+      note: '支持微信支付、支付宝自动折算人民币 · 付款后立即发放激活码',
+      url: DODO_CHECKOUT_URL,
     },
     {
       id: 'international',
-      label: 'Buy with Card / Apple Pay',
+      label: 'Buy Prism Pro · $4.99 (Card / Apple Pay)',
       comingSoonLabel: 'Buy with Card / Apple Pay · Coming soon',
-      note: 'Global checkout · Instant activation code',
-      url: null,
+      note: 'One-time purchase · Up to 2 Macs · Instant activation code via email',
+      url: DODO_CHECKOUT_URL,
     },
   ] satisfies CheckoutChannel[],
 };

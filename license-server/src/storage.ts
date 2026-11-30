@@ -15,8 +15,10 @@ export type ActivateDeviceResult =
 export interface LicenseStorage {
   createLicense(record: LicenseRecord): Promise<void>;
   createLicensesBatch(records: LicenseRecord[]): Promise<void>;
+  upsertExternalLicense(record: LicenseRecord): Promise<void>;
   findLicenseByCodeHash(codeHash: string): Promise<LicenseRecord | null>;
   revokeLicenseByCodeHash(codeHash: string, revokedAt: number): Promise<boolean>;
+  revokeLicensesByExternalPaymentId(externalPaymentId: string, revokedAt: number): Promise<number>;
 
   listActiveActivations(licenseId: string): Promise<ActivationRecord[]>;
   activateDevice(record: ActivationRecord): Promise<ActivateDeviceResult>;
@@ -24,6 +26,9 @@ export interface LicenseStorage {
 
   findTrial(deviceHash: string): Promise<TrialRecord | null>;
   getOrCreateTrial(record: TrialRecord): Promise<TrialRecord>;
+
+  hasProcessedWebhookEvent(eventId: string): Promise<boolean>;
+  recordWebhookEvent(eventId: string, provider: string, eventType: string, processedAt: number): Promise<void>;
 }
 
 interface LicenseRow {
@@ -37,6 +42,8 @@ interface LicenseRow {
   note: string | null;
   created_at: number;
   revoked_at: number | null;
+  external_license_id?: string | null;
+  external_payment_id?: string | null;
 }
 
 interface LicenseStatusRow {
@@ -113,6 +120,33 @@ export class D1LicenseStorage implements LicenseStorage {
     await this.db.batch(statements);
   }
 
+  async upsertExternalLicense(record: LicenseRecord): Promise<void> {
+    await this.db
+      .prepare(
+        `INSERT INTO licenses (id, code_hash, code_masked, plan, max_devices, status, channel, note, created_at, revoked_at, external_license_id, external_payment_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(code_hash) DO UPDATE SET
+           max_devices = excluded.max_devices,
+           external_license_id = COALESCE(excluded.external_license_id, licenses.external_license_id),
+           external_payment_id = COALESCE(excluded.external_payment_id, licenses.external_payment_id)`
+      )
+      .bind(
+        record.id,
+        record.codeHash,
+        record.codeMasked,
+        record.plan,
+        record.maxDevices,
+        record.status,
+        record.channel,
+        record.note,
+        record.createdAt,
+        record.revokedAt,
+        record.externalLicenseId ?? null,
+        record.externalPaymentId ?? null
+      )
+      .run();
+  }
+
   async findLicenseByCodeHash(codeHash: string): Promise<LicenseRecord | null> {
     const row = await this.db
       .prepare(`SELECT * FROM licenses WHERE code_hash = ? LIMIT 1`)
@@ -130,6 +164,8 @@ export class D1LicenseStorage implements LicenseStorage {
       note: row.note,
       createdAt: Number(row.created_at),
       revokedAt: row.revoked_at === null ? null : Number(row.revoked_at),
+      externalLicenseId: row.external_license_id ?? null,
+      externalPaymentId: row.external_payment_id ?? null,
     };
   }
 
@@ -143,6 +179,18 @@ export class D1LicenseStorage implements LicenseStorage {
       .bind(revokedAt, codeHash)
       .run();
     return (result.meta?.changes ?? 0) > 0;
+  }
+
+  async revokeLicensesByExternalPaymentId(externalPaymentId: string, revokedAt: number): Promise<number> {
+    const result = await this.db
+      .prepare(
+        `UPDATE licenses
+         SET status = 'revoked', revoked_at = COALESCE(revoked_at, ?)
+         WHERE external_payment_id = ? AND status != 'revoked'`
+      )
+      .bind(revokedAt, externalPaymentId)
+      .run();
+    return result.meta?.changes ?? 0;
   }
 
   async listActiveActivations(licenseId: string): Promise<ActivationRecord[]> {
@@ -273,6 +321,29 @@ export class D1LicenseStorage implements LicenseStorage {
       expiresAt: Number(row.expires_at),
     };
   }
+
+  async hasProcessedWebhookEvent(eventId: string): Promise<boolean> {
+    const row = await this.db
+      .prepare(`SELECT event_id FROM webhook_events WHERE event_id = ? LIMIT 1`)
+      .bind(eventId)
+      .first<{ event_id: string }>();
+    return row !== null;
+  }
+
+  async recordWebhookEvent(
+    eventId: string,
+    provider: string,
+    eventType: string,
+    processedAt: number
+  ): Promise<void> {
+    await this.db
+      .prepare(
+        `INSERT OR IGNORE INTO webhook_events (event_id, provider, event_type, processed_at)
+         VALUES (?, ?, ?, ?)`
+      )
+      .bind(eventId, provider, eventType, processedAt)
+      .run();
+  }
 }
 
 export class InMemoryLicenseStorage implements LicenseStorage {
@@ -280,6 +351,7 @@ export class InMemoryLicenseStorage implements LicenseStorage {
   private readonly licensesById = new Map<string, LicenseRecord>();
   private readonly activations: ActivationRecord[] = [];
   private readonly trials = new Map<string, TrialRecord>();
+  private readonly webhookEvents = new Set<string>();
 
   async createLicense(record: LicenseRecord): Promise<void> {
     await this.createLicensesBatch([record]);
@@ -300,6 +372,19 @@ export class InMemoryLicenseStorage implements LicenseStorage {
     }
   }
 
+  async upsertExternalLicense(record: LicenseRecord): Promise<void> {
+    const existing = this.licenses.get(record.codeHash);
+    if (existing) {
+      existing.maxDevices = record.maxDevices;
+      existing.externalLicenseId = record.externalLicenseId ?? existing.externalLicenseId ?? null;
+      existing.externalPaymentId = record.externalPaymentId ?? existing.externalPaymentId ?? null;
+      return;
+    }
+    const copy = { ...record };
+    this.licenses.set(copy.codeHash, copy);
+    this.licensesById.set(copy.id, copy);
+  }
+
   async findLicenseByCodeHash(codeHash: string): Promise<LicenseRecord | null> {
     const found = this.licenses.get(codeHash);
     return found ? { ...found } : null;
@@ -311,6 +396,18 @@ export class InMemoryLicenseStorage implements LicenseStorage {
     found.status = "revoked";
     found.revokedAt = found.revokedAt ?? revokedAt;
     return true;
+  }
+
+  async revokeLicensesByExternalPaymentId(externalPaymentId: string, revokedAt: number): Promise<number> {
+    let count = 0;
+    for (const license of this.licenses.values()) {
+      if (license.externalPaymentId === externalPaymentId && license.status !== "revoked") {
+        license.status = "revoked";
+        license.revokedAt = license.revokedAt ?? revokedAt;
+        count += 1;
+      }
+    }
+    return count;
   }
 
   async listActiveActivations(licenseId: string): Promise<ActivationRecord[]> {
@@ -388,5 +485,18 @@ export class InMemoryLicenseStorage implements LicenseStorage {
     const copy = { ...record };
     this.trials.set(copy.deviceHash, copy);
     return { ...copy };
+  }
+
+  async hasProcessedWebhookEvent(eventId: string): Promise<boolean> {
+    return this.webhookEvents.has(eventId);
+  }
+
+  async recordWebhookEvent(
+    eventId: string,
+    _provider: string,
+    _eventType: string,
+    _processedAt: number
+  ): Promise<void> {
+    this.webhookEvents.add(eventId);
   }
 }

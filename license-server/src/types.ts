@@ -30,6 +30,8 @@ export interface LicenseRecord {
   note: string | null;
   createdAt: number;
   revokedAt: number | null;
+  externalLicenseId?: string | null;
+  externalPaymentId?: string | null;
 }
 
 export interface ActivationRecord {
@@ -55,6 +57,7 @@ export interface WorkerEnv {
   DB?: D1Database;
   LICENSE_SIGNING_PRIVATE_KEY_BASE64: string;
   ADMIN_TOKEN: string;
+  DODO_WEBHOOK_SECRET?: string;
   DEFAULT_MAX_DEVICES?: string;
   TRIAL_DAYS?: string;
   TRIAL_RATE_LIMITER?: RateLimitBinding;

@@ -7,11 +7,13 @@ import {
   normalizeLicenseCode,
 } from "./codes.ts";
 import { signTicket } from "./crypto.ts";
+import { parseDodoWebhookEvent, verifyStandardWebhook } from "./dodo.ts";
 import type { LicenseStorage } from "./storage.ts";
 import type { LicenseRecord, LicenseTicketPayload, ProFeatureID, RateLimitBinding, WorkerEnv } from "./types.ts";
 
 const SECONDS_PER_DAY = 86_400;
 const MAX_REQUEST_BODY_BYTES = 8 * 1024;
+const MAX_WEBHOOK_BODY_BYTES = 64 * 1024;
 // 200 licenses = 20 multi-row INSERT statements (10 rows/stmt), staying well under D1 Free Tier's 50-query limit.
 const MAX_BATCH_GENERATE_COUNT = 200;
 const GRANTED_PRO_FEATURES: ProFeatureID[] = ["pro_all", "link_preview"];
@@ -246,6 +248,156 @@ function rateLimitBucketForPath(path: string): RateLimitBucket | null {
   return null;
 }
 
+async function readBoundedText(
+  request: Request,
+  maxBytes: number
+): Promise<{ ok: true; text: string } | { ok: false; reason: "too_large" | "invalid_body" }> {
+  const declaredLength = request.headers.get("content-length");
+  if (declaredLength !== null) {
+    const parsedLength = Number(declaredLength);
+    if (Number.isFinite(parsedLength) && parsedLength > maxBytes) {
+      return { ok: false, reason: "too_large" };
+    }
+  }
+
+  let bytes: Uint8Array;
+  if (request.body) {
+    const reader = request.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel();
+          return { ok: false, reason: "too_large" };
+        }
+        chunks.push(value);
+      }
+    } catch {
+      return { ok: false, reason: "invalid_body" };
+    }
+    bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+  } else {
+    try {
+      const buffer = await request.arrayBuffer();
+      if (buffer.byteLength > maxBytes) {
+        return { ok: false, reason: "too_large" };
+      }
+      bytes = new Uint8Array(buffer);
+    } catch {
+      return { ok: false, reason: "invalid_body" };
+    }
+  }
+
+  return { ok: true, text: new TextDecoder().decode(bytes) };
+}
+
+async function handleDodoWebhook(
+  request: Request,
+  env: WorkerEnv,
+  storage: LicenseStorage,
+  now: number,
+  defaultMaxDevices: number
+): Promise<Response> {
+  if (!env.DODO_WEBHOOK_SECRET) {
+    return errorResponse("webhook_not_configured", "Dodo webhook secret is not configured.", 500);
+  }
+  const raw = await readBoundedText(request, MAX_WEBHOOK_BODY_BYTES);
+  if (!raw.ok) {
+    if (raw.reason === "too_large") {
+      return errorResponse("payload_too_large", "Webhook body exceeds maximum allowed size.", 413);
+    }
+    return errorResponse("invalid_json", "Invalid webhook body.", 400);
+  }
+
+  const webhookId = request.headers.get("webhook-id") ?? "";
+  const webhookTimestamp = request.headers.get("webhook-timestamp") ?? "";
+  const webhookSignature = request.headers.get("webhook-signature") ?? "";
+
+  const verified = await verifyStandardWebhook({
+    secret: env.DODO_WEBHOOK_SECRET,
+    webhookId,
+    webhookTimestamp,
+    webhookSignature,
+    rawBody: raw.text,
+    nowSeconds: now,
+  });
+  if (!verified) {
+    return errorResponse("invalid_webhook_signature", "Webhook signature verification failed.", 401);
+  }
+
+  const event = parseDodoWebhookEvent(raw.text);
+  if (!event) {
+    return errorResponse("invalid_json", "Invalid webhook JSON payload.", 400);
+  }
+
+  if (await storage.hasProcessedWebhookEvent(webhookId)) {
+    return jsonResponse({ ok: true, duplicate: true, eventType: event.type });
+  }
+
+  if (event.type === "license_key.created") {
+    const rawKey = typeof event.data.key === "string" ? event.data.key : "";
+    const normalizedKey = normalizeLicenseCode(rawKey);
+    if (!isValidLicenseCodeFormat(normalizedKey)) {
+      return errorResponse("invalid_license_key", "Received license key format is invalid.", 400);
+    }
+    const codeHash = await hashLicenseCode(normalizedKey);
+    const masked = maskLicenseCode(normalizedKey);
+    const rawLimit =
+      typeof event.data.activations_limit === "number" && event.data.activations_limit > 0
+        ? Math.floor(event.data.activations_limit)
+        : defaultMaxDevices;
+    const maxDevices = Math.min(Math.max(rawLimit, 1), 10);
+    const externalLicenseId = typeof event.data.id === "string" ? event.data.id : null;
+    const externalPaymentId = typeof event.data.payment_id === "string" ? event.data.payment_id : null;
+    const customerId = typeof event.data.customer_id === "string" ? event.data.customer_id : null;
+    const isRevoked = event.data.status === "disabled" || event.data.status === "expired";
+
+    await storage.upsertExternalLicense({
+      id: crypto.randomUUID(),
+      codeHash,
+      codeMasked: masked,
+      plan: "pro_lifetime",
+      maxDevices,
+      status: isRevoked ? "revoked" : "active",
+      channel: "dodo",
+      note: customerId ? `dodo:${customerId}` : "dodo",
+      createdAt: now,
+      revokedAt: isRevoked ? now : null,
+      externalLicenseId,
+      externalPaymentId,
+    });
+    await storage.recordWebhookEvent(webhookId, "dodo", event.type, now);
+    return jsonResponse({ ok: true, synced: true, masked, maxDevices });
+  }
+
+  if (event.type === "refund.succeeded" || event.type === "dispute.opened") {
+    const paymentId =
+      typeof event.data.payment_id === "string"
+        ? event.data.payment_id
+        : typeof event.data.id === "string"
+          ? event.data.id
+          : "";
+    const revokedCount = paymentId
+      ? await storage.revokeLicensesByExternalPaymentId(paymentId, now)
+      : 0;
+    await storage.recordWebhookEvent(webhookId, "dodo", event.type, now);
+    return jsonResponse({ ok: true, eventType: event.type, revokedCount });
+  }
+
+  await storage.recordWebhookEvent(webhookId, "dodo", event.type, now);
+  return jsonResponse({ ok: true, ignored: true, eventType: event.type });
+}
+
 export async function handleRequest(
   request: Request,
   env: WorkerEnv,
@@ -278,12 +430,18 @@ async function routeRequest(
     return errorResponse("method_not_allowed", "Method not allowed.", 405);
   }
 
+  const now = nowSeconds();
+  const defaultMaxDevices = Math.max(1, Number.parseInt(env.DEFAULT_MAX_DEVICES ?? "2", 10) || 2);
+
+  if (path === "/v1/webhooks/dodo") {
+    return handleDodoWebhook(request, env, storage, now, defaultMaxDevices);
+  }
+
   const bucket = rateLimitBucketForPath(path);
   if (!bucket) {
     return errorResponse("not_found", "Endpoint not found.", 404);
   }
 
-  const now = nowSeconds();
   const rateLimitedResponse = await enforceRateLimit(request, env, bucket, now, fallbackRateLimiter);
   if (rateLimitedResponse) {
     return rateLimitedResponse;
@@ -305,7 +463,6 @@ async function routeRequest(
   }
   const body = parsedBody.body;
 
-  const defaultMaxDevices = Math.max(1, Number.parseInt(env.DEFAULT_MAX_DEVICES ?? "2", 10) || 2);
   const trialDays = Math.max(1, Number.parseInt(env.TRIAL_DAYS ?? "7", 10) || 7);
 
   if (path === "/v1/trial/start") {

@@ -103,6 +103,8 @@ public enum LicenseState: Equatable, Sendable {
 
 public enum LicenseCodeFormatter {
     private static let allowedAlphabet = Set("0123456789ABCDEFGHJKMNPQRSTVWXYZ")
+    private static let externalAllowedAlphabet = Set("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-_")
+    private static let alphanumericAlphabet = Set("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")
     private static let dashScalars: Set<Unicode.Scalar> = [
         "\u{2010}", "\u{2011}", "\u{2012}", "\u{2013}", "\u{2014}", "\u{2015}",
         "\u{2212}", "\u{FE58}", "\u{FE63}", "\u{FF0D}",
@@ -135,17 +137,33 @@ public enum LicenseCodeFormatter {
 
     public static func isValidFormat(_ raw: String) -> Bool {
         let code = normalize(raw)
-        let parts = code.split(separator: "-", omittingEmptySubsequences: false)
-        guard parts.count == 5, parts[0] == "PRISM" else { return false }
-        return parts.dropFirst().allSatisfy { segment in
-            segment.count == 4 && segment.allSatisfy { allowedAlphabet.contains($0) }
+        if code.hasPrefix("PRISM-") {
+            let parts = code.split(separator: "-", omittingEmptySubsequences: false)
+            guard parts.count == 5, parts[0] == "PRISM" else { return false }
+            return parts.dropFirst().allSatisfy { segment in
+                segment.count == 4 && segment.allSatisfy { allowedAlphabet.contains($0) }
+            }
         }
+        guard code.count >= 16, code.count <= 64,
+              let first = code.first, let last = code.last,
+              alphanumericAlphabet.contains(first), alphanumericAlphabet.contains(last),
+              code.allSatisfy({ externalAllowedAlphabet.contains($0) })
+        else {
+            return false
+        }
+        let alnumCount = code.filter { alphanumericAlphabet.contains($0) }.count
+        return alnumCount >= 12
     }
 
     public static func mask(_ raw: String) -> String {
         let code = normalize(raw)
         let parts = code.split(separator: "-", omittingEmptySubsequences: false)
-        guard parts.count == 5 else { return "PRISM-****-****-****-****" }
-        return "\(parts[0])-****-****-****-\(parts[4])"
+        if parts.count == 5, parts[0] == "PRISM" {
+            return "\(parts[0])-****-****-****-\(parts[4])"
+        }
+        if code.count >= 10 {
+            return "\(code.prefix(4))-****-\(code.suffix(4))"
+        }
+        return "****-****"
     }
 }

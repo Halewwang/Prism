@@ -179,9 +179,12 @@ struct LicenseVerifierTests {
         #expect(LicenseCodeFormatter.normalize("  prism-7k9m–2x4p—q8w3-v5n1 \n") == "PRISM-7K9M-2X4P-Q8W3-V5N1")
         #expect(LicenseCodeFormatter.normalize("prism7k9m2x4pq8w3v5n1") == "PRISM-7K9M-2X4P-Q8W3-V5N1")
         #expect(LicenseCodeFormatter.isValidFormat("prism-7k9m-2x4p-q8w3-v5n1"))
+        #expect(LicenseCodeFormatter.isValidFormat("DODO-TEST-1234-ABCD-5678"))
+        #expect(LicenseCodeFormatter.isValidFormat("550e8400-e29b-41d4-a716-446655440000"))
         #expect(!LicenseCodeFormatter.isValidFormat("PRISM-OOOO-1111-IIII-LLLL"))
         #expect(!LicenseCodeFormatter.isValidFormat("NOT-A-CODE"))
         #expect(LicenseCodeFormatter.mask("prism-7k9m-2x4p-q8w3-v5n1") == "PRISM-****-****-****-V5N1")
+        #expect(LicenseCodeFormatter.mask("DODO-TEST-1234-ABCD-5678") == "DODO-****-5678")
     }
 
     private func sign(_ payload: LicenseTicketPayload, with key: Curve25519.Signing.PrivateKey) throws -> SignedLicenseTicket {

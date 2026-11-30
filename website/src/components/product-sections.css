@@ -380,3 +380,314 @@
   .picker-explanation h2 { font-size: clamp(30px, 8vw, 38px); letter-spacing: -1.4px; }
   .picker-shortcuts li { gap: 12px; }
 }
+
+/* Pricing / Prism Pro section */
+.pricing-section {
+  background: var(--page-bg);
+  border-top: 1px solid var(--line);
+  scroll-margin-top: 28px;
+}
+
+.pricing-inner {
+  padding-block: 104px 108px;
+}
+
+.pricing-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  align-items: end;
+  gap: 48px;
+  margin-bottom: 48px;
+}
+
+.pricing-eyebrow {
+  color: var(--accent-ink);
+  margin-bottom: 16px;
+}
+
+.pricing-header h2 {
+  font-size: clamp(32px, 3.3vw, 46px);
+  line-height: 1.08;
+  letter-spacing: -1.6px;
+  color: var(--ink);
+}
+
+.pricing-summary {
+  color: var(--body-text);
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+.pricing-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+
+.pricing-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 28px;
+  padding: 32px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.pricing-card-pro {
+  border-color: var(--ink);
+}
+
+.pricing-card-head .mono-label {
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+
+.pricing-pro-badge {
+  color: var(--accent-ink) !important;
+}
+
+.pricing-card-head h3 {
+  font-size: 28px;
+  line-height: 1.15;
+  letter-spacing: -0.9px;
+  color: var(--ink);
+  margin-bottom: 10px;
+}
+
+.pricing-tagline {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.pricing-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pricing-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--body-text);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.pricing-list svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: var(--accent-ink);
+}
+
+.pricing-card-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+
+.pricing-channels {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pricing-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 46px;
+  padding: 12px 16px;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.pricing-btn-primary {
+  background: var(--accent);
+  color: var(--button-ink);
+  font-weight: 600;
+}
+
+.pricing-btn-secondary {
+  border: 1px solid var(--line);
+  color: var(--ink);
+  background: transparent;
+}
+
+.pricing-btn:disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.pricing-footnote {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* Limited-time launch promo banner & pricing callout */
+.promo-banner {
+  background: var(--button-dark);
+  color: var(--button-light);
+  border-bottom: 1px solid rgba(172, 248, 115, 0.22);
+}
+
+.promo-banner-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 14px;
+  padding-block: 11px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.promo-pill {
+  padding: 2px 8px;
+  background: var(--accent);
+  color: var(--button-ink);
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.promo-copy {
+  color: var(--button-light);
+}
+
+.promo-copy strong {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.promo-strike {
+  color: rgba(242, 246, 240, 0.56);
+  margin-inline: 2px;
+}
+
+.promo-code-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border: 1px dashed rgba(172, 248, 115, 0.65);
+  background: rgba(172, 248, 115, 0.1);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.6px;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.promo-code-btn:hover {
+  background: rgba(172, 248, 115, 0.18);
+  border-color: var(--accent);
+}
+
+.promo-code-value {
+  font-weight: 600;
+}
+
+.promo-code-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: rgba(242, 246, 240, 0.82);
+  font-family: Geist, -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 11.5px;
+  letter-spacing: 0;
+}
+
+.promo-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--accent);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.promo-cta:hover {
+  opacity: 0.86;
+}
+
+.pricing-promo-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 10px 12px;
+  background: rgba(172, 248, 115, 0.14);
+  border: 1px solid rgba(61, 105, 44, 0.24);
+}
+
+.pricing-promo-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--ink);
+}
+
+.pricing-promo-price {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--accent-ink);
+}
+
+.pricing-promo-original {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.pricing-promo-deadline {
+  color: var(--body-text);
+}
+
+.pricing-promo-code {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border: 1px dashed var(--accent-ink);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  cursor: pointer;
+}
+
+.pricing-promo-code:hover {
+  background: var(--accent);
+  color: var(--button-ink);
+  border-color: var(--button-ink);
+}
+
+@media (max-width: 900px) {
+  .pricing-header,
+  .pricing-grid {
+    grid-template-columns: 1fr;
+  }
+  .promo-banner-inner {
+    justify-content: flex-start;
+    padding-inline: 20px;
+    font-size: 12.5px;
+  }
+}

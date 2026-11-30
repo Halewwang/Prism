@@ -133,7 +133,7 @@ export const NewFeatures = () => {
           <h2 id="picker-heading">Preview first.<br />Pick a browser.</h2>
           <p className="picker-description">Open a link in a floating preview, browse the page, then open it in your chosen browser. The page and browser choices stay together in one compact window.</p>
           <p className="picker-description">Resize the preview and Prism remembers its size. Zoom the page, or use the compact icon-and-number menu to choose a browser in a narrow window.</p>
-          <p className="picker-mode-note">Prefer a quick choice? Keep the classic browser picker. Both modes are available in Settings.</p>
+          <p className="picker-mode-note">The classic Browser Picker is free. To try Link Preview, start the seven-day Pro trial in Settings.</p>
           <div className="workspace-toolbar">
             <div className="workspace-tabs preview-mode-tabs" role="tablist" aria-label="Selection window modes" onKeyDown={navigateModes}>
               {(['preview', 'picker'] as const).map((value, index) => (

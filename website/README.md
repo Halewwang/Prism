@@ -23,8 +23,15 @@ Browser picker 保留传统选择器的单排浏览器卡片和横向滚动，�
 
 ## 现有部署
 
-官网地址为 https://prismmac.vercel.app（GitHub 仓库 homepage）；原地址继续可用。现有 Vercel Git 集成为 PR 生成 Preview、为 main 合并生成 Production，沿用现有项目。
+官网主域名为 https://prismlink.cc，旧的 Vercel 地址继续作为别名。现有 Vercel Git 集成为 PR 生成 Preview、为 main 合并生成 Production，沿用现有项目。
 
 官网是独立的 `website/` Vite 项目；Vercel 项目应以 `website` 为 Root Directory，执行 `npm run build`，输出 `dist`，沿用 `website/vercel.json`。仓库根目录保留旧 Electron 页面。云端 Root Directory 无法仅由仓库文件证明，部署后需核对生产 HTML、下载 asset 与版本文案；根 `.vercel/project.json` 只有旧 projectName，不应据此新建或切换项目。发布公测时先上传精确 tag 的 DMG 和校验文件，再发布引用这些文件的官网。
 
 截图只展示界面与示例配置，不代表真实来源覆盖、Intel 实机或实验性 Profile 路由已完成验收。相关限制以公开测试说明为准。
+
+
+## Prism Pro 结账说明
+
+Dodo 托管的 Prism Pro 商品也会被已安装的旧版本直接打开。变更购前条款时，同步官网、App 和该商品描述，并保留 Dodo 自身的买家条款与隐私入口。以下英文文案用于在售商品，条款页面提供简体中文切换。
+
+> One-time license for Link Preview and all future Prism Pro features on up to 2 Macs at once. Activate online, then verify the license offline. Eager supplies the software. License terms: https://prismlink.cc/terms · Privacy: https://prismlink.cc/privacy · Refunds and purchase help: https://prismlink.cc/support · Contact: halewwang@gmail.com. Dodo Payments handles checkout and billing.

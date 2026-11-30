@@ -9,25 +9,35 @@
   </picture>
   <h2>Your links. In the right browser.</h2>
   <p>A native browser router for macOS.<br />Open work links in your work browser, keep personal browsing separate, or preview a page before choosing its browser.</p>
-  <p><strong>macOS 15+ · Apple Silicon &amp; Intel · v1.15.11 / Build 26 public test</strong></p>
+  <p><strong>macOS 15+ · Apple Silicon &amp; Intel · v1.15.12 / Build 27 public test</strong></p>
   <p>
-    <a href="https://prismmac.vercel.app/">Website</a> ·
-    <a href="https://github.com/Halewwang/Prism/releases/download/v1.15.11/Prism-1.15.11-universal-test.dmg">Download for macOS</a> ·
-    <a href="https://github.com/Halewwang/Prism/releases/tag/v1.15.11">Release notes</a>
+    <a href="https://prismlink.cc/">Website</a> ·
+    <a href="https://github.com/Halewwang/Prism/releases/download/v1.15.12/Prism-1.15.12-universal-test.dmg">Download for macOS</a> ·
+    <a href="https://github.com/Halewwang/Prism/releases/tag/v1.15.12">Release notes</a>
   </p>
 </div>
+
+## Free and Prism Pro
+
+| Free | Prism Pro |
+| --- | --- |
+| URL and source-app routing, Browser Picker, local history, and rule import and export | Includes Free features, Link Preview with remembered window size and placement, and all future Pro features |
+
+Starting with v1.15.12, Link Preview includes a seven-day in-app trial with no card or account required. When the trial ends, Prism uses the free Browser Picker and keeps your rules, history, and preview preferences. Pro is a one-time US$4.99 purchase at the regular price, with up to two Macs active at once. Activation requires an internet connection. After activation, Prism verifies the license on your Mac offline.
+
+[Pricing and purchase](https://prismlink.cc/#pricing) · [Software license terms](https://prismlink.cc/terms) · [Privacy policy](https://prismlink.cc/privacy) · [Refunds, license recovery and device transfers](https://prismlink.cc/support)
 
 ## See Prism in action
 
 Click a link in Mail, pick a browser in Prism, and open the same page. The animation below shows the simulated flow from the Prism website.
 
-[![Website animation showing a Mail link opening in Safari after choosing it in Prism](docs/media/prism-browser-routing.gif)](https://prismmac.vercel.app/#try-prism)
+[![Website animation showing a Mail link opening in Safari after choosing it in Prism](docs/media/prism-browser-routing.gif)](https://prismlink.cc/#try-prism)
 
 Use Link Preview to look through a page before opening it in Safari, Chrome, or another browser.
 
 ![Prism Link Preview demo showing the source app, page address, and browser choices](docs/media/prism-link-preview.png)
 
-Try both modes on the website by switching between **Link preview** and **Browser picker**. [Open the Prism website](https://prismmac.vercel.app/)
+Try both modes on the website by switching between **Link preview** and **Browser picker**. [Open the Prism website](https://prismlink.cc/)
 
 <details>
 <summary>View screenshots of Rules, History, and Settings</summary>
@@ -48,9 +58,9 @@ Set Prism as your default browser. When you open an HTTP or HTTPS link from anot
 
 - **Route by URL.** Match an exact domain, a domain and its subdomains, or text contained in a URL.
 - **Route by source app.** Give links from a confirmed source application their own browser. URL rules take priority; source detection varies by app.
-- **Preview before opening.** Browse and interact with a page in a floating preview, then hand it off to your chosen browser. Switch back to the classic browser picker in Settings at any time.
+- **Preview before opening (Pro).** Browse and interact with a page in a floating preview, then hand it off to your chosen browser. Switch back to the classic browser picker in Settings at any time.
 - **Choose in a moment.** Click a browser or use number keys, arrows, and Return. Narrow preview windows use an icon-and-number menu with up/down selection; Escape closes the preview.
-- **Make room for the page.** Move and resize the preview, and choose whether it reopens where you last closed it. Zoom with pinch gestures or ⌘+ / ⌘− / ⌘0.
+- **Adjust Link Preview (Pro).** Move and resize the preview, and choose whether it reopens where you last closed it. Zoom with pinch gestures or ⌘+ / ⌘− / ⌘0.
 - **Keep a useful fallback.** Show the picker, use your preferred browser, or reuse the last browser that successfully opened a link. The picker puts recently used browsers first.
 - **Find links again.** Search and filter local history, review how a link was handled, and jump to rules to correct future routing. Preview a rule without opening a browser.
 - **Keep routing local.** Rules, settings, and link history stay on your Mac. Update checks contact GitHub and can be turned off.
@@ -64,12 +74,12 @@ Set Prism as your default browser. When you open an HTTP or HTTPS link from anot
 
 ## Get started
 
-1. Download [Prism-1.15.11-universal-test.dmg](https://github.com/Halewwang/Prism/releases/download/v1.15.11/Prism-1.15.11-universal-test.dmg), open it, and drag Prism into Applications.
+1. Download [Prism-1.15.12-universal-test.dmg](https://github.com/Halewwang/Prism/releases/download/v1.15.12/Prism-1.15.12-universal-test.dmg), open it, and drag Prism into Applications.
 2. Open Prism and follow setup to make it your default browser. You can also select it in **System Settings → Desktop & Dock → Default web browser**.
 3. Choose your fallback behavior. For manual browser choices, select Link Preview or Browser Picker in Settings, then add URL or source-app rules.
 4. Open a link from an app you use and check where it goes.
 
-This public test uses ad hoc signing and is not Apple-notarized. First launch may require manual approval in macOS. The download is a Universal build for Apple Silicon and Intel Macs. [Installation instructions and public-test limitations](docs/public-test-release-1.15.11.md)
+This public test uses ad hoc signing and is not Apple-notarized. First launch may require manual approval in macOS. The download is a Universal build for Apple Silicon and Intel Macs. [Installation instructions and public-test limitations](https://prismlink.cc/#public-test)
 
 v1.15.11 redesigns the 5-step onboarding flow with a unified two-column grid, introduces a minimalist software update sheet with structured release notes and version skipping, and streamlines the menu bar menu into a cleaner flat 4-group layout.
 
@@ -98,6 +108,8 @@ Report bugs or suggest improvements in [Issues](https://github.com/Halewwang/Pri
 
 For native builds, see the [build and release guide](native/docs/signing-and-release.md). The [website source](website/) is included in this repository.
 
-## Open-source license
+## Source availability and licensing
 
-Prism’s source code is publicly available. The project does not currently have a published open-source license. Third-party dependencies are covered by their own licenses.
+The public source through [v1.15.12](https://github.com/Halewwang/Prism/tree/v1.15.12) includes Link Preview and the licensing service. The project has not issued a project-wide open-source license. Starting with the first app release after v1.15.12, new Pro implementation and license-service code will be maintained privately. This repository will continue to host Free source, downloads, release notes and issue reports. Third-party components retain their respective licenses.
+
+Eager supplies the software. Existing Pro purchases keep the entitlements offered at checkout. For orders, device transfers or privacy requests, email [halewwang@gmail.com](mailto:halewwang@gmail.com) privately. Keep order details, full activation codes and private URLs out of public issues.

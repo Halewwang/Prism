@@ -11,24 +11,34 @@
   <p>为工作链接指定浏览器，让每次打开都少一次选择。</p>
   <p>Prism 是原生 macOS 浏览器路由工具。按网址或已确认的来源应用自动分流链接，<br />没有匹配规则时，可以先预览网页，再选择浏览器继续。</p>
   <p>
-    <a href="https://prismmac.vercel.app/">官网</a> ·
-    <a href="https://github.com/Halewwang/Prism/releases/download/v1.15.11/Prism-1.15.11-universal-test.dmg">下载 macOS 版</a> ·
-    <a href="https://github.com/Halewwang/Prism/releases/tag/v1.15.11">发布说明</a>
+    <a href="https://prismlink.cc/">官网</a> ·
+    <a href="https://github.com/Halewwang/Prism/releases/download/v1.15.12/Prism-1.15.12-universal-test.dmg">下载 macOS 版</a> ·
+    <a href="https://github.com/Halewwang/Prism/releases/tag/v1.15.12">发布说明</a>
   </p>
-  <p><small>v1.15.11 · 构建 26 · 原生公开测试版 · macOS 15+ · Apple Silicon / Intel</small></p>
+  <p><small>v1.15.12 · 构建 27 · 原生公开测试版 · macOS 15+ · Apple Silicon / Intel</small></p>
 </div>
+
+## 免费版与 Prism Pro
+
+| 免费版 | Prism Pro |
+| --- | --- |
+| 网址与来源应用分流、浏览器选择器、本地历史、规则导入与导出 | 包含免费版功能，并解锁链接预览窗口、预览尺寸与位置记忆，以及后续全部 Pro 功能 |
+
+从 v1.15.12 起，链接预览可在 App 内免费试用 7 天，无需注册或绑卡。试用到期后回到免费浏览器选择器。原有规则、历史和预览偏好均保留。Pro 原价 US$4.99，一次购买可在最多两台 Mac 上同时激活。首次激活需要联网，之后在本机离线验证授权。
+
+[价格与购买](https://prismlink.cc/#pricing) · [软件许可条款](https://prismlink.cc/terms?lang=zh) · [隐私政策](https://prismlink.cc/privacy?lang=zh) · [退款、找回激活码与换机帮助](https://prismlink.cc/support?lang=zh)
 
 ## 界面演示
 
 从邮件点开链接，Prism 弹出选择器，再用选中的浏览器打开同一网页。下方动图录自官网的模拟演示。
 
-[![官网动图：点击邮件里的链接，选择 Safari 并打开网页](docs/media/prism-browser-routing.gif)](https://prismmac.vercel.app/#try-prism)
+[![官网动图：点击邮件里的链接，选择 Safari 并打开网页](docs/media/prism-browser-routing.gif)](https://prismlink.cc/#try-prism)
 
 在链接预览窗里先看网页内容，再交给常用的浏览器继续。
 
 ![Prism 官网链接预览示例，顶部显示来源、网页地址和可选浏览器](docs/media/prism-link-preview.png)
 
-到官网体验交互版，在浏览器选择演示区切换「Link preview」和「Browser picker」。[打开 Prism 官网](https://prismmac.vercel.app/)
+到官网体验交互版，在浏览器选择演示区切换「Link preview」和「Browser picker」。[打开 Prism 官网](https://prismlink.cc/)
 
 <details>
 <summary>查看规则、历史和设置截图</summary>
@@ -49,9 +59,9 @@
 
 - **按网址分流**：匹配精确域名、域名及子域名，或网址中的指定文本。
 - **按来源应用分流**：为不同应用指定浏览器；仅在系统已确认链接来源时执行来源规则。
-- **先预览，再打开**：在浮窗中浏览和操作网页，再交给目标浏览器继续；设置中可随时切回传统浏览器选择器。
+- **先预览，再打开（Pro）**：在浮窗中浏览和操作网页，再交给目标浏览器继续；设置中可随时切回传统浏览器选择器。
 - **快速选择浏览器**：支持点击、数字键、方向键与 Return 确认。预览窄窗使用图标与数字下拉列表，上下切换目标，Esc 关闭。
-- **按需调整预览**：拖动浮窗、调整尺寸，可记住上次关闭的位置。支持触控板捏合和 ⌘+ / ⌘− / ⌘0 网页缩放。
+- **按需调整预览（Pro）**：拖动浮窗、调整尺寸，可记住上次关闭的位置。支持触控板捏合和 ⌘+ / ⌘− / ⌘0 网页缩放。
 - **按习惯打开**：未匹配时，可显示选择器、使用首选浏览器，或沿用上次成功使用的浏览器。选择器也会优先显示最近使用的浏览器。
 - **回看与调整**：搜索链接历史、筛选处理结果，查看命中规则并跳转调整；规则预览无需打开浏览器。
 - **数据留在本机**：路由、规则和历史在此 Mac 上处理与保存。更新检查会连接 GitHub，可在设置中关闭自动检查。
@@ -65,12 +75,12 @@
 
 ## 开始使用
 
-1. 下载 [Prism for macOS](https://github.com/Halewwang/Prism/releases/download/v1.15.11/Prism-1.15.11-universal-test.dmg)，打开 DMG，将 Prism 拖入“应用程序”。更新前先退出旧版。
+1. 下载 [Prism for macOS](https://github.com/Halewwang/Prism/releases/download/v1.15.12/Prism-1.15.12-universal-test.dmg)，打开 DMG，将 Prism 拖入“应用程序”。更新前先退出旧版。
 2. 打开 Prism，按引导将其设为默认浏览器。
 3. 选择未匹配链接的打开方式；需要手动选择时，可在设置中选用“链接预览”或“浏览器选择器”。再添加常用网址或来源应用规则。
 4. 从其他应用点击链接，验证分流结果。
 
-当前为 ad hoc 签名的公开测试版，尚未完成 Developer ID 签名与 Apple 公证。首次打开、文件校验及已知限制见 [安装与公测说明](docs/public-test-release-1.15.11.md)。
+当前为 ad hoc 签名的公开测试版，尚未完成 Developer ID 签名与 Apple 公证。首次打开、文件校验及已知限制见 [安装与公测说明](https://prismlink.cc/#public-test)。
 
 v1.15.11 全新重构 5 步统一网格引导页、极简软件更新弹窗（支持结构化更新日志与跳过此版本）以及更精炼扁平的菜单栏菜单结构与命名。
 
@@ -96,6 +106,8 @@ swift test
 
 欢迎通过 [Issues](https://github.com/Halewwang/Prism/issues) 反馈问题，或提交 Pull Request。反馈时请附版本、macOS 版本与复现步骤，并移除私人链接。
 
-## 开源许可证
+## 源码与许可范围
 
-Prism 已公开源代码，目前尚未发布项目级开源许可证。第三方依赖适用各自的许可证。
+截至 [v1.15.12](https://github.com/Halewwang/Prism/tree/v1.15.12)，仓库中公开的历史源码包含链接预览及授权服务，项目尚未发布项目级开源许可证。从 v1.15.12 之后的下一次应用发布开始，新的 Pro 功能实现和授权服务实现将闭源维护。公开仓库继续提供免费版相关源码、下载、发布说明与问题反馈。各第三方组件仍适用各自的许可证。
+
+软件由 Eager 提供。已购买的 Pro 授权继续按购买时承诺的范围使用。订单、换机及隐私请求请私下发送至 [halewwang@gmail.com](mailto:halewwang@gmail.com)。请勿在公开 Issue 中粘贴订单、完整激活码或私人链接。

@@ -198,3 +198,47 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 500; }
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+.policy-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 13px;
+}
+
+.policy-links a,
+.policy-heading > a:last-child,
+.policy-page article a {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.policy-page {
+  max-width: 880px;
+  padding-block: 36px 72px;
+}
+
+.policy-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  padding-bottom: 32px;
+  border-bottom: 1px solid var(--line);
+}
+
+.policy-page h1 {
+  margin: 36px 0 12px;
+  font: 500 clamp(32px, 6vw, 56px)/1.12 'Space Grotesk', sans-serif;
+}
+
+.policy-page h2 {
+  margin: 32px 0 8px;
+  font-size: 21px;
+  font-weight: 600;
+}
+
+.policy-page article p {
+  line-height: 1.7;
+  margin-bottom: 12px;
+}

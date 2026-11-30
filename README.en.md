@@ -111,14 +111,14 @@ Link preview uses macOS WebKit and its own sign-in session; it does not inherit 
 | Open local development links in a testing browser | URL contains `localhost:3000` → your development browser |
 | Separate links from a work app | Source app → your work browser, when macOS confirms the sender |
 
-## Feedback and development
+## Feedback and website
 
 Report bugs or suggest improvements in [Issues](https://github.com/Halewwang/Prism/issues). Include your Prism and macOS versions plus steps to reproduce; remove private links from shared screenshots or logs.
 
-For native builds, see the [build and release guide](native/docs/signing-and-release.md). The [website source](website/) is included in this repository.
+Historical native app source through [v1.15.12](https://github.com/Halewwang/Prism/tree/v1.15.12/native) and its [build and release guide](https://github.com/Halewwang/Prism/blob/v1.15.12/native/docs/signing-and-release.md) remain available under the `v1.15.12` tag. The `main` branch hosts the [website source](website/), release notes, and public downloads.
 
 ## Source availability and licensing
 
-The public source through [v1.15.12](https://github.com/Halewwang/Prism/tree/v1.15.12) includes Link Preview and the licensing service. The project has not issued a project-wide open-source license. Starting with the first app release after v1.15.12, new Pro implementation and license-service code will be maintained privately. This repository will continue to host Free source, downloads, release notes and issue reports. Third-party components retain their respective licenses.
+The public source through [v1.15.12](https://github.com/Halewwang/Prism/tree/v1.15.12) includes Link Preview and the licensing service. The project has not issued a project-wide open-source license. Starting with the first app release after v1.15.12, ongoing app and license-service implementation is maintained privately. This repository retains the historical public source through [v1.15.12](https://github.com/Halewwang/Prism/tree/v1.15.12) and continues to host the website source, downloads, release notes, and issue reports. Third-party components retain their respective licenses.
 
 Eager supplies the software. Existing Pro purchases keep the entitlements offered at checkout. For orders, device transfers or privacy requests, email [halewwang@gmail.com](mailto:halewwang@gmail.com) privately. Keep order details, full activation codes and private URLs out of public issues.

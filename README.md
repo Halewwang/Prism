@@ -105,18 +105,12 @@ v1.14.11 及以后的原生版可在设置或菜单栏菜单中检查更新。v1
 
 ## 开发与反馈
 
-原生应用位于 [`native/`](native)，采用 SwiftUI、AppKit 与 SwiftData；需要 macOS 15+、支持 Swift 6 的 Xcode 和 XcodeGen 2.46.0。构建方式见 [原生开发与发布说明](native/docs/signing-and-release.md)。官网源码位于 [`website/`](website)。
+截至 [v1.15.12](https://github.com/Halewwang/Prism/tree/v1.15.12) 的原生应用历史源码归档位于该标签下的 [`native/`](https://github.com/Halewwang/Prism/tree/v1.15.12/native) 目录，采用 SwiftUI、AppKit 与 SwiftData；构建方式见历史[原生开发与发布说明](https://github.com/Halewwang/Prism/blob/v1.15.12/native/docs/signing-and-release.md)。当前仓库 `main` 分支持续托管官网源码（[`website/`](website)）、发布说明与安装包分发。
 
-```bash
-git clone https://github.com/Halewwang/Prism.git
-cd Prism/native
-swift test
-```
-
-欢迎通过 [Issues](https://github.com/Halewwang/Prism/issues) 反馈问题，或提交 Pull Request。反馈时请附版本、macOS 版本与复现步骤，并移除私人链接。
+欢迎通过 [Issues](https://github.com/Halewwang/Prism/issues) 反馈问题。反馈时请附版本、macOS 版本与复现步骤，并移除私人链接。
 
 ## 源码与许可范围
 
-截至 [v1.15.12](https://github.com/Halewwang/Prism/tree/v1.15.12)，仓库中公开的历史源码包含链接预览及授权服务，项目尚未发布项目级开源许可证。从 v1.15.12 之后的下一次应用发布开始，新的 Pro 功能实现和授权服务实现将闭源维护。公开仓库继续提供免费版相关源码、下载、发布说明与问题反馈。各第三方组件仍适用各自的许可证。
+截至 [v1.15.12](https://github.com/Halewwang/Prism/tree/v1.15.12)，仓库中公开的历史源码包含链接预览及授权服务，项目尚未发布项目级开源许可证。从 v1.15.12 之后的下一次应用发布开始，新的应用与授权服务实现转为私下维护。公开仓库保留截至 [v1.15.12](https://github.com/Halewwang/Prism/tree/v1.15.12) 的历史公开源码，并持续提供官网源码、安装包下载、发布说明与问题反馈。各第三方组件仍适用各自的许可证。
 
 软件由 Eager 提供。已购买的 Pro 授权继续按购买时承诺的范围使用。订单、换机及隐私请求请私下发送至 [halewwang@gmail.com](mailto:halewwang@gmail.com)。请勿在公开 Issue 中粘贴订单、完整激活码或私人链接。

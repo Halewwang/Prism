@@ -12,10 +12,11 @@
   <p>Prism 是原生 macOS 浏览器路由工具。按网址或已确认的来源应用自动分流链接，<br />没有匹配规则时，可以先预览网页，再选择浏览器继续。</p>
   <p>
     <a href="https://prismlink.cc/">官网</a> ·
-    <a href="https://github.com/Halewwang/Prism/releases/download/v1.15.12/Prism-1.15.12-universal-test.dmg">下载 macOS 版</a> ·
-    <a href="https://github.com/Halewwang/Prism/releases/tag/v1.15.12">发布说明</a>
+    <a href="https://github.com/Halewwang/Prism/releases/download/v1.15.13/Prism-1.15.13-universal-test.dmg">下载 macOS 版</a> ·
+    <a href="https://github.com/Halewwang/homebrew-tap">Homebrew 安装</a> ·
+    <a href="https://github.com/Halewwang/Prism/releases/tag/v1.15.13">发布说明</a>
   </p>
-  <p><small>v1.15.12 · 构建 27 · 原生公开测试版 · macOS 15+ · Apple Silicon / Intel</small></p>
+  <p><small>v1.15.13 · 构建 28 · 原生公开测试版 · macOS 15+ · Apple Silicon / Intel</small></p>
 </div>
 
 ## 免费版与 Prism Pro
@@ -75,7 +76,15 @@
 
 ## 开始使用
 
-1. 下载 [Prism for macOS](https://github.com/Halewwang/Prism/releases/download/v1.15.12/Prism-1.15.12-universal-test.dmg)，打开 DMG，将 Prism 拖入“应用程序”。更新前先退出旧版。
+**通过 Homebrew 安装（推荐，自动跳过首次隔离弹窗）：**
+
+```bash
+brew install --cask --no-quarantine halewwang/tap/prism
+```
+
+**或手动下载 DMG：**
+
+1. 下载 [Prism for macOS](https://github.com/Halewwang/Prism/releases/download/v1.15.13/Prism-1.15.13-universal-test.dmg)，打开 DMG，将 Prism 拖入“应用程序”。更新前先退出旧版。
 2. 打开 Prism，按引导将其设为默认浏览器。
 3. 选择未匹配链接的打开方式；需要手动选择时，可在设置中选用“链接预览”或“浏览器选择器”。再添加常用网址或来源应用规则。
 4. 从其他应用点击链接，验证分流结果。

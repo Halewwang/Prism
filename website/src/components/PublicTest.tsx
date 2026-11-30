@@ -1,11 +1,38 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { ArrowDownToLine } from 'lucide-react';
+import { ArrowDownToLine, Check, Copy, Terminal } from 'lucide-react';
 import { release } from '../release';
 
 export const PublicTest = () => {
   const reduceMotion = useReducedMotion();
   const guideRef = useRef<HTMLDetailsElement>(null);
+  const [copiedBrew, setCopiedBrew] = useState(false);
+
+  useEffect(() => {
+    if (!copiedBrew) return;
+    const timer = window.setTimeout(() => setCopiedBrew(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copiedBrew]);
+
+  const handleCopyBrew = async () => {
+    try {
+      await navigator.clipboard.writeText(release.homebrewCommand);
+      setCopiedBrew(true);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = release.homebrewCommand;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+        setCopiedBrew(true);
+      } finally {
+        document.body.removeChild(textarea);
+      }
+    }
+  };
 
   return (
     <>
@@ -29,7 +56,27 @@ export const PublicTest = () => {
           <p>v{release.version} · Build {release.build}</p>
         </div>
         <div className="installation-content">
-          <p>This public test uses ad hoc signing, without Developer ID signing or Apple notarization. Verify the checksum before installing. Chrome and Edge profile targets are experimental; the Intel build has not been tested on a physical Intel Mac.</p>
+          <p>This public test uses ad hoc signing, without Developer ID signing or Apple notarization. Install with Homebrew below to skip the first-open Gatekeeper prompt, or verify the DMG checksum before installing. Chrome and Edge profile targets are experimental; the Intel build has not been tested on a physical Intel Mac.</p>
+          <div className="homebrew-install-box">
+            <div className="homebrew-install-head">
+              <span className="mono-label">
+                <Terminal size={13} aria-hidden="true" /> Install via Homebrew (Recommended)
+              </span>
+              <a href={release.homebrewTapUrl} target="_blank" rel="noreferrer">View tap ↗</a>
+            </div>
+            <div className="homebrew-command-row">
+              <code>{release.homebrewCommand}</code>
+              <button
+                type="button"
+                className="homebrew-copy-btn"
+                onClick={handleCopyBrew}
+                aria-label="Copy Homebrew install command"
+              >
+                {copiedBrew ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+                <span>{copiedBrew ? 'Copied' : 'Copy'}</span>
+              </button>
+            </div>
+          </div>
           <div className="support-links">
             <a href="#installation-guide" onClick={() => guideRef.current?.setAttribute('open', '')}>Installation guide ↗</a>
             <a href={release.notesUrl}>Release notes ↗</a>
@@ -40,14 +87,15 @@ export const PublicTest = () => {
             <div className="installation-instructions">
               <p>v{release.version}, build {release.build} requires {release.minimumSystem}. The Universal download includes Apple Silicon and Intel binaries.</p>
               <ol>
-                <li>Download the DMG and <a href={release.checksumsUrl}>SHA256SUMS.txt</a>. In the download folder, run <code>shasum -a 256 -c SHA256SUMS.txt</code> to check file integrity.</li>
-                <li>Quit Prism, open the DMG, and drag Prism into Applications. Then try opening Prism.</li>
-                <li>If macOS blocks this trusted download because it cannot verify the developer, go to System Settings → Privacy &amp; Security → Open Anyway, then confirm Open. Follow <a href="https://support.apple.com/en-us/102445">Apple’s first-open guidance</a>. Do not use this step for a malware or damaged-app warning.</li>
+                <li><strong>Fastest via Homebrew:</strong> Run <code>{release.homebrewCommand}</code> in Terminal. To update later, run <code>brew upgrade --cask --no-quarantine halewwang/tap/prism</code>.</li>
+                <li><strong>Manual DMG:</strong> Download the DMG and <a href={release.checksumsUrl}>SHA256SUMS.txt</a>. In the download folder, run <code>shasum -a 256 -c SHA256SUMS.txt</code> to check file integrity, then quit Prism, open the DMG, and drag Prism into Applications.</li>
+                <li><strong>First-open approval (manual DMG):</strong> If macOS blocks this trusted download because it cannot verify the developer, go to System Settings → Privacy &amp; Security → Open Anyway, then confirm Open (or run <code>xattr -dr com.apple.quarantine /Applications/Prism.app</code>). Follow <a href="https://support.apple.com/en-us/102445">Apple’s first-open guidance</a>. Do not use this step for a malware or damaged-app warning.</li>
               </ol>
               <h3>New in v{release.version}</h3>
               <ul>
-                <li>Link Preview now includes a seven-day Pro trial and one-time activation on up to two Macs.</li>
-                <li>Upgrading keeps your preview size and position. The free Browser Picker handles links until you start a trial or activate Pro.</li>
+                <li>Migrated the Prism Pro licensing client to <code>api.prismlink.cc</code> and added localized license, privacy, and support links inside the app.</li>
+                <li>Added official Homebrew Cask installation via <code>halewwang/tap/prism</code>.</li>
+                <li>Link Preview includes a seven-day Pro trial and one-time activation on up to two Macs; upgrading keeps your preview size and position.</li>
               </ul>
               <h3>Updating this public test</h3>
               <p>After the repository rename, native v1.14.10 and earlier need one manual installation of the current version. From v1.14.11 onward, Prism can download and verify future updates in the app, then ask you to confirm installation. In this version, start a check in Settings or the menu bar menu. The option to allow an unnotarized public-test update is off by default and applies only to that installation. Prism restores the previous version if the new app fails to launch. macOS may still block an unnotarized app, and manual installation may be needed.</p>

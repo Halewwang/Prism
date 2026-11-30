@@ -27,7 +27,7 @@ export const Hero = () => {
           </a>
           <div className="hero-download-details">
             <p className="hero-compatibility mono-label">{release.minimumSystem} / Apple Silicon + Intel</p>
-            <p className="hero-signing">Not notarized. <a href="#public-test">Read installation notes</a> before opening.</p>
+            <p className="hero-signing">Not notarized. <a href="#public-test">Install with Homebrew or read notes</a> before opening.</p>
           </div>
         </motion.div>
       </div>

@@ -9,11 +9,12 @@
   </picture>
   <h2>Your links. In the right browser.</h2>
   <p>A native browser router for macOS.<br />Open work links in your work browser, keep personal browsing separate, or preview a page before choosing its browser.</p>
-  <p><strong>macOS 15+ · Apple Silicon &amp; Intel · v1.15.12 / Build 27 public test</strong></p>
+  <p><strong>macOS 15+ · Apple Silicon &amp; Intel · v1.15.13 / Build 28 public test</strong></p>
   <p>
     <a href="https://prismlink.cc/">Website</a> ·
-    <a href="https://github.com/Halewwang/Prism/releases/download/v1.15.12/Prism-1.15.12-universal-test.dmg">Download for macOS</a> ·
-    <a href="https://github.com/Halewwang/Prism/releases/tag/v1.15.12">Release notes</a>
+    <a href="https://github.com/Halewwang/Prism/releases/download/v1.15.13/Prism-1.15.13-universal-test.dmg">Download for macOS</a> ·
+    <a href="https://github.com/Halewwang/homebrew-tap">Homebrew Tap</a> ·
+    <a href="https://github.com/Halewwang/Prism/releases/tag/v1.15.13">Release notes</a>
   </p>
 </div>
 
@@ -74,7 +75,15 @@ Set Prism as your default browser. When you open an HTTP or HTTPS link from anot
 
 ## Get started
 
-1. Download [Prism-1.15.12-universal-test.dmg](https://github.com/Halewwang/Prism/releases/download/v1.15.12/Prism-1.15.12-universal-test.dmg), open it, and drag Prism into Applications.
+**Install via Homebrew (recommended, skips the first-open Gatekeeper prompt):**
+
+```bash
+brew install --cask --no-quarantine halewwang/tap/prism
+```
+
+**Or install manually from DMG:**
+
+1. Download [Prism-1.15.13-universal-test.dmg](https://github.com/Halewwang/Prism/releases/download/v1.15.13/Prism-1.15.13-universal-test.dmg), open it, and drag Prism into Applications.
 2. Open Prism and follow setup to make it your default browser. You can also select it in **System Settings → Desktop & Dock → Default web browser**.
 3. Choose your fallback behavior. For manual browser choices, select Link Preview or Browser Picker in Settings, then add URL or source-app rules.
 4. Open a link from an app you use and check where it goes.

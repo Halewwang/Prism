@@ -2,14 +2,13 @@ import Foundation
 
 enum PrismLicenseTrust {
     /// Master switch for Prism Pro paywall gating and licensing UI.
-    /// Keep `false` until custom API/website domains and live checkout URLs are configured.
     static var isPaywallEnabled: Bool {
         #if DEBUG
-        if ProcessInfo.processInfo.environment["PRISM_ENABLE_PAYWALL"] == "1" {
-            return true
+        if ProcessInfo.processInfo.environment["PRISM_ENABLE_PAYWALL"] == "0" {
+            return false
         }
         #endif
-        return false
+        return true
     }
 
     /// Independent Ed25519 public key for Prism Pro license & 7-day trial tickets.

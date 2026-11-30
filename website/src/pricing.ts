@@ -1,5 +1,5 @@
 export interface CheckoutChannel {
-  id: 'china' | 'international';
+  id: 'default';
   label: string;
   comingSoonLabel: string;
   note: string;
@@ -15,16 +15,9 @@ export const pricing = {
   maxDevices: 2,
   channels: [
     {
-      id: 'china',
-      label: '微信 / 支付宝购买（$4.99 买断）',
-      comingSoonLabel: '微信 / 支付宝购买 · 即将开放',
-      note: '支持微信支付、支付宝自动折算人民币 · 付款后立即发放激活码',
-      url: DODO_CHECKOUT_URL,
-    },
-    {
-      id: 'international',
-      label: 'Buy Prism Pro · $4.99 (Card / Apple Pay)',
-      comingSoonLabel: 'Buy with Card / Apple Pay · Coming soon',
+      id: 'default',
+      label: 'Buy Prism Pro · $4.99',
+      comingSoonLabel: 'Buy Prism Pro · Coming soon',
       note: 'One-time purchase · Up to 2 Macs · Instant activation code via email',
       url: DODO_CHECKOUT_URL,
     },

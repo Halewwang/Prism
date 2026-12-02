@@ -14,6 +14,7 @@ const freeFeatures = [
 
 const proFeatures = [
   'Link Preview window mode (glance before opening a tab)',
+  'On-device page translation in Link Preview (manual or automatic)',
   'Remembered preview size & window placement across restarts',
   'One-time purchase for up to 2 Macs with deactivation on the current Mac',
   '7-day free trial inside the app · Offline license verification after activation',

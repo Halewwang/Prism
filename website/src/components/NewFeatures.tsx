@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { motion, useInView, useReducedMotion } from 'framer-motion';
-import { Mail, MoveHorizontal } from 'lucide-react';
+import { Mail, MoveHorizontal, X } from 'lucide-react';
 import safariIcon from '../assets/browsers/safari.png';
 import chromeIcon from '../assets/browsers/chrome.png';
 import diaIcon from '../assets/browsers/dia.png';
@@ -131,8 +131,8 @@ export const NewFeatures = () => {
         >
           <p className="product-label">02 / PREVIEW OR PICK</p>
           <h2 id="picker-heading">Preview first.<br />Pick a browser.</h2>
-          <p className="picker-description">Open a link in a floating preview, browse the page, then open it in your chosen browser. The page and browser choices stay together in one compact window.</p>
-          <p className="picker-description">Resize the preview and Prism remembers its size. Zoom the page, or use the compact icon-and-number menu to choose a browser in a narrow window.</p>
+          <p className="picker-description">Open a link in a floating preview, browse or translate the page on-device, then hand it off to your chosen browser. Everything stays in one refined four-segment bar.</p>
+          <p className="picker-description">Resize the preview and Prism remembers its size. Enlarged browser icons with corner keycaps, grouped navigation controls, a slim address-bar loading indicator, and a compact narrow menu keep every action within reach.</p>
           <p className="picker-mode-note">The classic Browser Picker is free. To try Link Preview, start the seven-day Pro trial in Settings.</p>
           <div className="workspace-toolbar">
             <div className="workspace-tabs preview-mode-tabs" role="tablist" aria-label="Selection window modes" onKeyDown={navigateModes}>
@@ -167,13 +167,18 @@ export const NewFeatures = () => {
             {mode === 'picker' && <div className="picker-mount">
               <div className="picker-preview" role="group" aria-label="Classic browser picker preview">
                 <div className="picker-preview-header" aria-hidden="true">
-                  <span><Mail size={16} />Mail</span><span>https://developer.apple.com</span><span>Cancel</span>
+                  <span className="picker-preview-source"><span className="picker-mail-icon"><Mail size={16} /></span></span>
+                  <span className="picker-preview-url">https://developer.apple.com</span>
+                  <span className="picker-preview-close"><X size={14} /></span>
                 </div>
                 <div ref={list} className="picker-browser-list" role="group" aria-label="Browser choices" aria-describedby="picker-scroll-hint" onKeyDown={navigateBrowsers}>
                   {browsers.map((browser, index) => (
                     <button key={browser.name} ref={(element) => { cards.current[index] = element; }} className="picker-browser-card" type="button" aria-label={`Preview ${browser.name}`} aria-pressed={selected === index} onFocus={() => setSelected(index)} onClick={() => selectBrowser(index)}>
-                      <img src={browser.icon} alt="" width={40} height={40} />
-                      <span>{browser.name}</span><kbd aria-hidden="true">{index + 1}</kbd>
+                      <span className="picker-card-icon">
+                        <img src={browser.icon} alt="" width={54} height={54} />
+                        <kbd aria-hidden="true">{index + 1}</kbd>
+                      </span>
+                      <span>{browser.name}</span>
                     </button>
                   ))}
                 </div>
@@ -181,7 +186,7 @@ export const NewFeatures = () => {
             </div>}
           </div>
           {mode === 'picker' && <p id="picker-scroll-hint" className="picker-scroll-hint"><MoveHorizontal size={15} aria-hidden="true" />Scroll to see more browsers</p>}
-          <figcaption>{mode === 'preview' ? 'LINK PREVIEW / V1.15.0 INTERFACE · GOOGLE PAGE CAPTURE' : 'CLASSIC PICKER / INTERACTIVE PREVIEW · SAMPLE DATA'}</figcaption>
+          <figcaption>{mode === 'preview' ? 'LINK PREVIEW / V1.15.14 INTERFACE · GOOGLE PAGE CAPTURE' : 'CLASSIC PICKER / V1.15.14 1:1 CARDS · SAMPLE DATA'}</figcaption>
         </motion.figure>
       </div>
     </section>

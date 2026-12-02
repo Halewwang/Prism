@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, LockKeyhole, Mail, MousePointer2, RotateCcw } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, LockKeyhole, Mail, MousePointer2, RotateCcw, X } from 'lucide-react';
 import { useReducedMotion } from 'framer-motion';
 import safariIcon from '../assets/browsers/safari.png';
 import chromeIcon from '../assets/browsers/chrome.png';
@@ -193,9 +193,9 @@ export const HeroDemo = () => {
             onKeyDown={pickerKeyDown}
           >
             <div className="demo-picker-header">
-              <span className="demo-picker-source"><span className="demo-mail-icon"><Mail size={15} aria-hidden="true" /></span>Mail</span>
+              <span className="demo-picker-source" title="Mail" aria-label="Link from Mail"><span className="demo-mail-icon"><Mail size={16} aria-hidden="true" /></span></span>
               <span className="demo-picker-url" title={destination}>example.com/design-review</span>
-              <button className="demo-picker-cancel" onClick={reset}>Cancel</button>
+              <button className="demo-picker-cancel" aria-label="Cancel" title="Cancel (Esc)" onClick={reset}><X size={14} aria-hidden="true" /></button>
             </div>
             <div className="demo-browser-choices">
               {browsers.map((choice, index) => (
@@ -208,9 +208,11 @@ export const HeroDemo = () => {
                   onPointerEnter={(event) => { if (!autoplay && event.pointerType !== 'touch' && window.matchMedia('(hover: hover)').matches) setBrowserIndex(index); }}
                   onClick={() => openBrowser(index)}
                 >
-                  <img src={choice.icon} alt="" width={45} height={45} />
+                  <span className="demo-browser-icon-wrap">
+                    <img src={choice.icon} alt="" width={60} height={60} />
+                    <kbd aria-hidden="true">{index + 1}</kbd>
+                  </span>
                   <span>{choice.name}</span>
-                  <kbd aria-hidden="true">{index + 1}</kbd>
                 </button>
               ))}
             </div>

@@ -9,12 +9,12 @@
   </picture>
   <h2>Your links. In the right browser.</h2>
   <p>A native browser router for macOS.<br />Open work links in your work browser, keep personal browsing separate, or preview a page before choosing its browser.</p>
-  <p><strong>macOS 15+ · Apple Silicon &amp; Intel · v1.15.13 / Build 28 public test</strong></p>
+  <p><strong>macOS 15+ · Apple Silicon &amp; Intel · v1.15.14 / Build 29 public test</strong></p>
   <p>
     <a href="https://prismlink.cc/">Website</a> ·
-    <a href="https://github.com/Halewwang/Prism/releases/download/v1.15.13/Prism-1.15.13-universal-test.dmg">Download for macOS</a> ·
+    <a href="https://github.com/Halewwang/Prism/releases/download/v1.15.14/Prism-1.15.14-universal-test.dmg">Download for macOS</a> ·
     <a href="https://github.com/Halewwang/homebrew-tap">Homebrew Tap</a> ·
-    <a href="https://github.com/Halewwang/Prism/releases/tag/v1.15.13">Release notes</a>
+    <a href="https://github.com/Halewwang/Prism/releases/tag/v1.15.14">Release notes</a>
   </p>
 </div>
 
@@ -59,8 +59,8 @@ Set Prism as your default browser. When you open an HTTP or HTTPS link from anot
 
 - **Route by URL.** Match an exact domain, a domain and its subdomains, or text contained in a URL.
 - **Route by source app.** Give links from a confirmed source application their own browser. URL rules take priority; source detection varies by app.
-- **Preview before opening (Pro).** Browse and interact with a page in a floating preview, then hand it off to your chosen browser. Switch back to the classic browser picker in Settings at any time.
-- **Choose in a moment.** Click a browser or use number keys, arrows, and Return. Narrow preview windows use an icon-and-number menu with up/down selection; Escape closes the preview.
+- **Preview and translate before opening (Pro).** Browse, interact with, and translate a page on-device inside a floating preview, then hand it off to your chosen browser. Switch back to the classic browser picker in Settings at any time.
+- **Choose in a moment.** Enlarged browser icons with bottom-right shortcut keycaps, 1:1 icon-only source and close squares, and a compact leading menu on narrow windows keep every control sharp and effortless.
 - **Adjust Link Preview (Pro).** Move and resize the preview, and choose whether it reopens where you last closed it. Zoom with pinch gestures or ⌘+ / ⌘− / ⌘0.
 - **Keep a useful fallback.** Show the picker, use your preferred browser, or reuse the last browser that successfully opened a link. The picker puts recently used browsers first.
 - **Find links again.** Search and filter local history, review how a link was handled, and jump to rules to correct future routing. Preview a rule without opening a browser.
@@ -68,6 +68,8 @@ Set Prism as your default browser. When you open an HTTP or HTTPS link from anot
 
 ## Recent public test updates
 
+- **v1.15.14** — Adds on-device Link Preview page translation (manual address-bar toggle or automatic mode with target language in Settings), refines the four-segment preview toolbar and Browser Picker with 1:1 icon-only source/close buttons, enlarged corner-badged browser icons, grouped leading Back/Forward/Reload controls with a hairline divider, a slim 2pt address-bar loading bar, and square 1:1 Browser Picker cards across scrolling and recovery states. [Release notes](https://github.com/Halewwang/Prism/releases/tag/v1.15.14)
+- **v1.15.13** — Migrates Prism Pro licensing to `api.prismlink.cc`, adds in-app localized legal & support links, and introduces Homebrew Cask installation. [Release notes](https://github.com/Halewwang/Prism/releases/tag/v1.15.13)
 - **v1.15.7** — With Link Preview enabled, go to **Settings → Link Handling → Preview window position**. Choose whether the preview follows the mouse (the default) or remembers where you last closed it, even after a restart. [Release notes](https://github.com/Halewwang/Prism/releases/tag/v1.15.7)
 - **v1.15.6** — Choose **Open With → Prism** in Finder to pick a browser for a local `.html` or `.htm` file. [Release notes](https://github.com/Halewwang/Prism/releases/tag/v1.15.6)
 - **v1.15.5** — Give browsers and Chromium profiles custom display names, use checkboxes to choose which browsers appear in the picker, and hide the Dock icon when all regular windows are closed. [Release notes](https://github.com/Halewwang/Prism/releases/tag/v1.15.5)
@@ -83,7 +85,7 @@ brew install --cask --no-quarantine halewwang/tap/prism
 
 **Or install manually from DMG:**
 
-1. Download [Prism-1.15.13-universal-test.dmg](https://github.com/Halewwang/Prism/releases/download/v1.15.13/Prism-1.15.13-universal-test.dmg), open it, and drag Prism into Applications.
+1. Download [Prism-1.15.14-universal-test.dmg](https://github.com/Halewwang/Prism/releases/download/v1.15.14/Prism-1.15.14-universal-test.dmg), open it, and drag Prism into Applications.
 2. Open Prism and follow setup to make it your default browser. You can also select it in **System Settings → Desktop & Dock → Default web browser**.
 3. Choose your fallback behavior. For manual browser choices, select Link Preview or Browser Picker in Settings, then add URL or source-app rules.
 4. Open a link from an app you use and check where it goes.

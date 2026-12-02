@@ -93,9 +93,9 @@ export const PublicTest = () => {
               </ol>
               <h3>New in v{release.version}</h3>
               <ul>
-                <li>Migrated the Prism Pro licensing client to <code>api.prismlink.cc</code> and added localized license, privacy, and support links inside the app.</li>
-                <li>Added official Homebrew Cask installation via <code>halewwang/tap/prism</code>.</li>
-                <li>Link Preview includes a seven-day Pro trial and one-time activation on up to two Macs; upgrading keeps your preview size and position.</li>
+                <li><strong>On-device Link Preview translation:</strong> Translate pages inside Link Preview manually from the address bar or automatically based on your preferred target language in Settings, powered by Apple’s Translation framework.</li>
+                <li><strong>Refined 1:1 toolbar &amp; Browser Picker UI:</strong> Source app and close buttons are now crisp 1:1 icon-only squares with hover feedback; browser icons are larger with bottom-right shortcut keycaps; Back, Forward, and Reload sit together before a vertical divider with a compact leading vertical menu on narrow windows and a slim 2pt address-bar loading bar.</li>
+                <li><strong>Square 1:1 Browser Picker cards:</strong> Scrolling (4+ browsers) and recovery states now preserve 1:1 card proportions by adapting panel height instead of squashing cards.</li>
               </ul>
               <h3>Updating this public test</h3>
               <p>After the repository rename, native v1.14.10 and earlier need one manual installation of the current version. From v1.14.11 onward, Prism can download and verify future updates in the app, then ask you to confirm installation. In this version, start a check in Settings or the menu bar menu. The option to allow an unnotarized public-test update is off by default and applies only to that installation. Prism restores the previous version if the new app fails to launch. macOS may still block an unnotarized app, and manual installation may be needed.</p>

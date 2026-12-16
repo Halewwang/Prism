@@ -12,11 +12,11 @@
   <p>Prism 是原生 macOS 浏览器路由工具。按网址或已确认的来源应用自动分流链接，<br />没有匹配规则时，可以先预览网页，再选择浏览器继续。</p>
   <p>
     <a href="https://prismlink.cc/">官网</a> ·
-    <a href="https://github.com/Halewwang/Prism/releases/download/v1.15.14/Prism-1.15.14-universal-test.dmg">下载 macOS 版</a> ·
+    <a href="https://github.com/Halewwang/Prism/releases/download/v1.15.15/Prism-1.15.15-universal-test.dmg">下载 macOS 版</a> ·
     <a href="https://github.com/Halewwang/homebrew-tap">Homebrew 安装</a> ·
-    <a href="https://github.com/Halewwang/Prism/releases/tag/v1.15.14">发布说明</a>
+    <a href="https://github.com/Halewwang/Prism/releases/tag/v1.15.15">发布说明</a>
   </p>
-  <p><small>v1.15.14 · 构建 29 · 原生公开测试版 · macOS 15+ · Apple Silicon / Intel</small></p>
+  <p><small>v1.15.15 · 构建 30 · 原生公开测试版 · macOS 15+ · Apple Silicon / Intel</small></p>
 </div>
 
 ## 免费版与 Prism Pro
@@ -69,6 +69,7 @@
 
 ## 最近公测更新
 
+- **v1.15.15**　修复 Mac 休眠或 Prism 长时间运行后 Pro 试用状态更新不及时的问题。到期或取消激活后，当前链接会保留在免费浏览器选择器中。[发布说明](https://github.com/Halewwang/Prism/releases/tag/v1.15.15)
 - **v1.15.14**　链接预览新增本机网页翻译（支持地址栏一键翻译及设置内手动/自动模式与目标语言）；四段式顶栏与浏览器选择器统一升级为 1:1 图标来源/关闭框、放大浏览器图标与右下角快捷键键帽、前置导航组与短竖线分隔、地址栏底部 `2pt` 细加载条，以及滚动态/恢复态 1:1 浏览器卡片。[发布说明](https://github.com/Halewwang/Prism/releases/tag/v1.15.14)
 - **v1.15.13**　Prism Pro 授权接口切换至 `api.prismlink.cc`，应用内新增中英文购买与隐私政策入口，并新增 Homebrew Cask 安装通道。[发布说明](https://github.com/Halewwang/Prism/releases/tag/v1.15.13)
 - **v1.15.7**　开启链接预览后，在「设置 → 链接处理 → 预览窗位置」选择跟随鼠标（默认），或记住上次关闭的位置。记住的位置在重启后仍然有效。[发布说明](https://github.com/Halewwang/Prism/releases/tag/v1.15.7)
@@ -86,7 +87,7 @@ brew install --cask --no-quarantine halewwang/tap/prism
 
 **或手动下载 DMG：**
 
-1. 下载 [Prism for macOS](https://github.com/Halewwang/Prism/releases/download/v1.15.14/Prism-1.15.14-universal-test.dmg)，打开 DMG，将 Prism 拖入“应用程序”。更新前先退出旧版。
+1. 下载 [Prism for macOS](https://github.com/Halewwang/Prism/releases/download/v1.15.15/Prism-1.15.15-universal-test.dmg)，打开 DMG，将 Prism 拖入“应用程序”。更新前先退出旧版。
 2. 打开 Prism，按引导将其设为默认浏览器。
 3. 选择未匹配链接的打开方式；需要手动选择时，可在设置中选用“链接预览”或“浏览器选择器”。再添加常用网址或来源应用规则。
 4. 从其他应用点击链接，验证分流结果。

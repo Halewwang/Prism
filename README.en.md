@@ -9,12 +9,12 @@
   </picture>
   <h2>Your links. In the right browser.</h2>
   <p>A native browser router for macOS.<br />Open work links in your work browser, keep personal browsing separate, or preview a page before choosing its browser.</p>
-  <p><strong>macOS 15+ · Apple Silicon &amp; Intel · v1.15.14 / Build 29 public test</strong></p>
+  <p><strong>macOS 15+ · Apple Silicon &amp; Intel · v1.15.15 / Build 30 public test</strong></p>
   <p>
     <a href="https://prismlink.cc/">Website</a> ·
-    <a href="https://github.com/Halewwang/Prism/releases/download/v1.15.14/Prism-1.15.14-universal-test.dmg">Download for macOS</a> ·
+    <a href="https://github.com/Halewwang/Prism/releases/download/v1.15.15/Prism-1.15.15-universal-test.dmg">Download for macOS</a> ·
     <a href="https://github.com/Halewwang/homebrew-tap">Homebrew Tap</a> ·
-    <a href="https://github.com/Halewwang/Prism/releases/tag/v1.15.14">Release notes</a>
+    <a href="https://github.com/Halewwang/Prism/releases/tag/v1.15.15">Release notes</a>
   </p>
 </div>
 
@@ -68,6 +68,7 @@ Set Prism as your default browser. When you open an HTTP or HTTPS link from anot
 
 ## Recent public test updates
 
+- **v1.15.15** — Fixes stale Pro trial status after sleep or long sessions. The free Browser Picker keeps your current link when the trial ends or you deactivate this Mac. [Release notes](https://github.com/Halewwang/Prism/releases/tag/v1.15.15)
 - **v1.15.14** — Adds on-device Link Preview page translation (manual address-bar toggle or automatic mode with target language in Settings), refines the four-segment preview toolbar and Browser Picker with 1:1 icon-only source/close buttons, enlarged corner-badged browser icons, grouped leading Back/Forward/Reload controls with a hairline divider, a slim 2pt address-bar loading bar, and square 1:1 Browser Picker cards across scrolling and recovery states. [Release notes](https://github.com/Halewwang/Prism/releases/tag/v1.15.14)
 - **v1.15.13** — Migrates Prism Pro licensing to `api.prismlink.cc`, adds in-app localized legal & support links, and introduces Homebrew Cask installation. [Release notes](https://github.com/Halewwang/Prism/releases/tag/v1.15.13)
 - **v1.15.7** — With Link Preview enabled, go to **Settings → Link Handling → Preview window position**. Choose whether the preview follows the mouse (the default) or remembers where you last closed it, even after a restart. [Release notes](https://github.com/Halewwang/Prism/releases/tag/v1.15.7)
@@ -85,7 +86,7 @@ brew install --cask --no-quarantine halewwang/tap/prism
 
 **Or install manually from DMG:**
 
-1. Download [Prism-1.15.14-universal-test.dmg](https://github.com/Halewwang/Prism/releases/download/v1.15.14/Prism-1.15.14-universal-test.dmg), open it, and drag Prism into Applications.
+1. Download [Prism-1.15.15-universal-test.dmg](https://github.com/Halewwang/Prism/releases/download/v1.15.15/Prism-1.15.15-universal-test.dmg), open it, and drag Prism into Applications.
 2. Open Prism and follow setup to make it your default browser. You can also select it in **System Settings → Desktop & Dock → Default web browser**.
 3. Choose your fallback behavior. For manual browser choices, select Link Preview or Browser Picker in Settings, then add URL or source-app rules.
 4. Open a link from an app you use and check where it goes.
